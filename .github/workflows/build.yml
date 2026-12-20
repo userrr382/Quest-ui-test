@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,3 +29,11 @@ jobs:
         with:
           name: QuestUI-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Publish APK to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          cp app/build/outputs/apk/debug/*.apk QuestUI-debug.apk
+          gh release create "$TAG" QuestUI-debug.apk --title "QuestUI build ${{ github.run_number }}" --notes "Debug APK, commit ${GITHUB_SHA::7}" --target "$GITHUB_SHA"
