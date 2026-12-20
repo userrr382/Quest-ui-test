@@ -91,13 +91,6 @@ private val starField = run {
     List(140) { Triple(r.nextFloat() * 2 * pi - pi, (r.nextFloat() - 0.5f) * 2.4f, r.nextFloat()) }
 }
 
-// «Пыль» в воздухе вокруг камеры: азимут, высота, яркость
-private val starField = run {
-    val r = Random(42)
-    val pi = PI.toFloat()
-    List(140) { Triple(r.nextFloat() * 2 * pi - pi, (r.nextFloat() - 0.5f) * 2.4f, r.nextFloat()) }
-}
-
 private fun rad(deg: Float) = (deg * PI / 180.0).toFloat()
 
 private fun Modifier.dragHandle(key: Any, onStart: () -> Unit, onEnd: () -> Unit): Modifier =
