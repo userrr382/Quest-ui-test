@@ -8,6 +8,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.FlipCameraAndroid
@@ -398,5 +400,41 @@ private fun RowScope.CalcKey(label: String, weight: Float, onClick: () -> Unit) 
             fontSize = 18.sp,
             fontWeight = FontWeight.Medium
         )
+    }
+}
+
+// ───────────────────────────── окно приложения устройства ─────────────────────────────
+
+@Composable
+internal fun AppHostWindow(app: DeviceApp, onOpen: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .clip(Round28)
+            .background(Q.Panel)
+            .border(1.dp, Q.PanelStroke, Round28)
+            .padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
+    ) {
+        val bmp = app.icon
+        if (bmp != null) Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(64.dp))
+        else Icon(Icons.Filled.Apps, null, tint = Q.TextPrimary, modifier = Modifier.size(48.dp))
+        Text(app.label, color = Q.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(
+            "Приложение запущено. Если на устройстве включены окна произвольного размера, оно откроется в этой рамке, иначе на весь экран.",
+            color = Q.TextSecondary,
+            fontSize = 11.sp,
+            textAlign = TextAlign.Center
+        )
+        Box(
+            Modifier
+                .clip(CircleShape)
+                .background(Q.PillSelected)
+                .clickable(onClick = onOpen)
+                .padding(horizontal = 20.dp, vertical = 9.dp)
+        ) {
+            Text("Открыть снова", color = Q.OnSelected, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }

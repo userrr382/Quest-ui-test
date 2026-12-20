@@ -51,6 +51,9 @@ internal class WinState {
     var z by mutableFloatStateOf(0f)
 }
 
+/** Окно-«хозяин» запущенного приложения устройства. */
+internal class AppWin(val app: DeviceApp, val state: WinState = WinState())
+
 /** Приложение, установленное на устройстве. */
 internal class DeviceApp(val label: String, val pkg: String, val icon: ImageBitmap?)
 

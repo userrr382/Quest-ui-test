@@ -1,6 +1,20 @@
 package com.example.questui.ui
 
 import android.Manifest
+import android.app.ActivityOptions
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.view.CameraController
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import java.util.concurrent.Executors
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -34,6 +48,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
@@ -121,6 +136,13 @@ fun QuestHome() {
     val starTmp = remember { FloatArray(6) }
     val aim = remember { FloatArray(2) }
     val tmp6 = remember { FloatArray(6) }
+    var handsOn by remember { mutableStateOf(false) }
+    val hands = remember { HandState() }
+    var handPtr by remember { mutableStateOf<Offset?>(null) }
+    var handPinch by remember { mutableStateOf(false) }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
+    val appWins = remember { mutableStateListOf<AppWin>() }
+    val rig by produceState<ControllerRig?>(null, ctx) { value = withContext(Dispatchers.IO) { loadRig(ctx) } }
 
     // Сначала открыты только центральное меню (Библиотека) и док
     val wins = remember {
@@ -147,9 +169,15 @@ fun QuestHome() {
             else arrayOf(Manifest.permission.CAMERA)
         )
     }
-    val camCtl = remember { LifecycleCameraController(ctx) }
+    val camCtl = remember {
+        LifecycleCameraController(ctx).apply {
+            setEnabledUseCases(CameraController.IMAGE_CAPTURE or CameraController.IMAGE_ANALYSIS)
+            setImageAnalysisBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            setImageAnalysisOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+        }
+    }
     val camWin = wins.getValue(Win.CAMERA)
-    val camWanted = camGranted && (passthrough || (camWin.running && camWin.open))
+    val camWanted = camGranted && (passthrough || handsOn || (camWin.running && camWin.open))
     DisposableEffect(camWanted, owner) {
         if (camWanted) {
             try { camCtl.bindToLifecycle(owner) } catch (e: Exception) { }
@@ -166,6 +194,81 @@ fun QuestHome() {
                 if (frontCam) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
         } catch (e: Exception) { }
     }
+    // ── трекинг рук ──
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val tracker by produceState<HandTracker?>(null, handsOn) {
+        if (handsOn && value == null) value = withContext(Dispatchers.IO) { HandTracker(ctx, hands) }
+    }
+    LaunchedEffect(handsOn, tracker, camGranted) {
+        val t = tracker
+        if (handsOn && camGranted && t != null) {
+            if (t.ok) {
+                camCtl.setImageAnalysisAnalyzer(analysisExecutor, t)
+            } else {
+                Toast.makeText(ctx, "Модель рук не найдена в приложении", Toast.LENGTH_LONG).show()
+                handsOn = false
+            }
+        } else {
+            camCtl.clearImageAnalysisAnalyzer()
+        }
+    }
+    // Щипок = касание: отправляем настоящие события касания в окно приложения
+    LaunchedEffect(handsOn, frontCam, passthrough) {
+        if (!handsOn) {
+            handPtr = null
+            handPinch = false
+            return@LaunchedEffect
+        }
+        val act = ctx.findActivity()
+        var isDown = false
+        var downTime = 0L
+        var lastP = Offset.Zero
+        var smooth: Offset? = null
+        fun send(action: Int, p: Offset) {
+            val a = act ?: return
+            val now = SystemClock.uptimeMillis()
+            if (action == MotionEvent.ACTION_DOWN) downTime = now
+            val pp = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
+            val pc = MotionEvent.PointerCoords().apply { x = p.x; y = p.y; pressure = 1f; size = 1f }
+            val ev = MotionEvent.obtain(
+                downTime, now, action, 1, arrayOf(pp), arrayOf(pc),
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
+            )
+            a.dispatchTouchEvent(ev)
+            ev.recycle()
+        }
+        try {
+            snapshotFlow { hands.rev }.collect {
+                val w = rootSize.width.toFloat()
+                val h = rootSize.height.toFloat()
+                if (w <= 0f || h <= 0f) return@collect
+                if (!hands.present) {
+                    if (isDown) { send(MotionEvent.ACTION_UP, lastP); isDown = false }
+                    handPtr = null
+                    handPinch = false
+                    smooth = null
+                    return@collect
+                }
+                val p4 = handPoint(hands, 4, w, h, frontCam, passthrough)
+                val p8 = handPoint(hands, 8, w, h, frontCam, passthrough)
+                val mid = Offset((p4.x + p8.x) / 2f, (p4.y + p8.y) / 2f)
+                val prev = smooth
+                val sm = if (prev == null) mid else Offset(prev.x + (mid.x - prev.x) * 0.55f, prev.y + (mid.y - prev.y) * 0.55f)
+                smooth = sm
+                val ratio = hands.pinchRatio()
+                val pinch = if (isDown) ratio < 0.55f else ratio < 0.33f
+                handPtr = sm
+                handPinch = pinch
+                lastP = sm
+                if (pinch && !isDown) { isDown = true; send(MotionEvent.ACTION_DOWN, sm) }
+                else if (pinch && isDown) send(MotionEvent.ACTION_MOVE, sm)
+                else if (!pinch && isDown) { isDown = false; send(MotionEvent.ACTION_UP, sm) }
+            }
+        } finally {
+            if (isDown) send(MotionEvent.ACTION_UP, lastP)
+        }
+    }
+
     fun takePhoto() {
         if (!camGranted) { requestCam(); return }
         val name = "QuestUI_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -200,14 +303,21 @@ fun QuestHome() {
     val devApps by produceState<List<DeviceApp>?>(null, ctx) {
         value = withContext(Dispatchers.IO) { loadDeviceApps(ctx) }
     }
-    fun launchDevice(app: DeviceApp) {
+    fun launchDevice(app: DeviceApp, bounds: Rect?) {
         val intent = ctx.packageManager.getLaunchIntentForPackage(app.pkg)
         if (intent == null) {
             Toast.makeText(ctx, "Не удалось открыть " + app.label, Toast.LENGTH_SHORT).show()
             return
         }
         try {
-            ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (bounds != null) {
+                // Если устройство умеет окна произвольного размера, приложение встанет в рамку окна
+                val opts = ActivityOptions.makeBasic().setLaunchBounds(bounds)
+                ctx.startActivity(intent, opts.toBundle())
+            } else {
+                ctx.startActivity(intent)
+            }
         } catch (e: Exception) {
             Toast.makeText(ctx, "Не удалось открыть " + app.label, Toast.LENGTH_SHORT).show()
         }
@@ -223,6 +333,7 @@ fun QuestHome() {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
+            .onSizeChanged { rootSize = it }
             .background(Brush.verticalGradient(listOf(Q.BgTop, Q.BgBottom)))
             // Луч-«указка» от низа экрана к пальцу. Заодно двигает окно, которое тащат
             .pointerInput(Unit) {
@@ -317,6 +428,30 @@ fun QuestHome() {
             if (s.open) s.open = false else launch(w)
         }
 
+        fun openDevice(app: DeviceApp) {
+            val aw = appWins.firstOrNull { it.app.pkg == app.pkg } ?: AppWin(app).also { appWins.add(it) }
+            val s = aw.state
+            if (!s.open) place(s)
+            s.running = true
+            s.open = true
+            front(s)
+            // Экранный прямоугольник окна, чтобы приложение попыталось встать в него
+            var bounds: Rect? = null
+            if (cam.project(s.az, s.el, fPx, tmp6)) {
+                val sc = (1f / tmp6[2]).coerceAtMost(1.9f)
+                val ww = with(dens) { (mainW * 0.6f).toPx() } * sc
+                val hh = with(dens) { (mainH * 0.8f).toPx() } * sc
+                val cx = constraints.maxWidth / 2f + tmp6[0]
+                val cy = constraints.maxHeight / 2f + tmp6[1]
+                val l = (cx - ww / 2f).coerceAtLeast(0f)
+                val t = (cy - hh / 2f).coerceAtLeast(0f)
+                val r = (cx + ww / 2f).coerceAtMost(constraints.maxWidth.toFloat())
+                val b = (cy + hh / 2f).coerceAtMost(constraints.maxHeight.toFloat())
+                if (r - l > 200f && b - t > 200f) bounds = Rect(l.toInt(), t.toInt(), r.toInt(), b.toInt())
+            }
+            launchDevice(app, bounds)
+        }
+
         fun startDrag(s: WinState) {
             val p = ray ?: return
             if (cam.project(s.az, s.el, fPx, tmp6)) {
@@ -364,7 +499,7 @@ fun QuestHome() {
                     when (w) {
                         Win.LIBRARY -> LibraryWindow(
                             selectedTab, { selectedTab = it }, devApps,
-                            { launch(it) }, { launchDevice(it) }
+                            { launch(it) }, { openDevice(it) }
                         )
                         Win.CAMERA -> CameraApp(
                             controller = camCtl,
@@ -386,6 +521,28 @@ fun QuestHome() {
                         Win.FRIENDS -> FriendsPanel()
                         Win.SETTINGS -> Unit
                     }
+                }
+            }
+        }
+
+        // Окна приложений устройства
+        appWins.toList().forEach { aw ->
+            key(aw.app.pkg) {
+                WindowFrame(
+                    cam = cam,
+                    fPx = fPx,
+                    s = aw.state,
+                    title = aw.app.label,
+                    w = mainW * 0.6f,
+                    h = mainH * 0.8f,
+                    onFront = { front(aw.state) },
+                    onDragStart = { front(aw.state); startDrag(aw.state) },
+                    onDragEnd = { dragTarget = null },
+                    onMore = { Q.dark = !Q.dark },
+                    onMinimize = { aw.state.open = false },
+                    onClose = { appWins.remove(aw) },
+                ) {
+                    AppHostWindow(aw.app) { openDevice(aw.app) }
                 }
             }
         }
@@ -437,9 +594,21 @@ fun QuestHome() {
         ) {
             HudChip(
                 onClick = { cam.toggleGyro() },
-                label = if (cam.gyroEnabled) "Гироскоп: ${cam.source}" else "Гироскоп выключен"
+                label = if (cam.gyroEnabled) "Гироскоп: вкл" else "Гироскоп: выкл"
             ) {
                 Icon(Icons.Filled.ScreenRotation, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
+            }
+            HudChip(
+                onClick = {
+                    handsOn = !handsOn
+                    if (handsOn) {
+                        if (!passthrough) frontCam = true
+                        requestCam()
+                    }
+                },
+                label = if (handsOn) "Руки: вкл" else "Руки: выкл"
+            ) {
+                Icon(Icons.Filled.PanTool, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
             }
             HudChip(onClick = { cam.recenter() }, label = "Центрировать") {
                 Icon(Icons.Filled.CenterFocusStrong, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
@@ -455,10 +624,39 @@ fun QuestHome() {
             }
         }
 
-        // Курсор и луч поверх всего
+        // Руки или контроллеры, курсор и луч поверх всего
         Canvas(Modifier.zIndex(30_000f).fillMaxSize()) {
+            var origin = Offset(size.width / 2f, size.height + 24.dp.toPx())
+            if (handsOn) {
+                val rv = hands.rev
+                if (rv >= 0 && hands.present) {
+                    val bone = Color.White.copy(alpha = 0.85f)
+                    handBones.forEach { (a, b) ->
+                        drawLine(
+                            bone,
+                            handPoint(hands, a, size.width, size.height, frontCam, passthrough),
+                            handPoint(hands, b, size.width, size.height, frontCam, passthrough),
+                            strokeWidth = 2.dp.toPx()
+                        )
+                    }
+                    for (i in 0 until 21) {
+                        drawCircle(
+                            Color(0xFF3B82F6),
+                            3.dp.toPx(),
+                            handPoint(hands, i, size.width, size.height, frontCam, passthrough)
+                        )
+                    }
+                }
+                handPtr?.let { p ->
+                    drawCircle(Color.White.copy(alpha = if (handPinch) 0.5f else 0.2f), 16.dp.toPx(), p)
+                    drawCircle(Color.White, 4.dp.toPx(), p)
+                }
+            } else {
+                rig?.let { r ->
+                    drawIntoCanvas { cv -> origin = r.draw(cv.nativeCanvas, size.width, size.height, ray) }
+                }
+            }
             ray?.let { p ->
-                val origin = Offset(size.width / 2f, size.height + 24.dp.toPx())
                 drawLine(Color.White.copy(alpha = 0.55f), origin, p, strokeWidth = 1.5.dp.toPx())
                 drawCircle(Color.White.copy(alpha = 0.25f), 14.dp.toPx(), p)
                 drawCircle(Color.White, 4.dp.toPx(), p)
