@@ -4,7 +4,7 @@ import android.Manifest
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.Image
-import androidx.compose.material.icons.filled.ThreeDRotation
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -685,7 +685,7 @@ fun QuestHome() {
                 },
                 label = if (arOn) "6DoF: вкл" else "6DoF: выкл"
             ) {
-                Icon(Icons.Filled.ThreeDRotation, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.Explore, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
             }
             HudChip(onClick = { cam.recenter() }, label = "Центрировать") {
                 Icon(Icons.Filled.CenterFocusStrong, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
