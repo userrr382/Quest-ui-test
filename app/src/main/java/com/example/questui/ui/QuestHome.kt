@@ -1,6 +1,14 @@
 package com.example.questui.ui
 
 import android.Manifest
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.filled.ThreeDRotation
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import android.app.ActivityOptions
 import android.graphics.Rect
 import android.os.SystemClock
@@ -138,6 +146,9 @@ fun QuestHome() {
     val tmp6 = remember { FloatArray(6) }
     var handsOn by remember { mutableStateOf(false) }
     val hands = remember { HandState() }
+    var arOn by remember { mutableStateOf(false) }
+    var arFrame by remember { mutableStateOf<ImageBitmap?>(null) }
+    val arRef = remember { arrayOfNulls<ArTracker>(1) }
     var handPtr by remember { mutableStateOf<Offset?>(null) }
     var handPinch by remember { mutableStateOf(false) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
@@ -176,7 +187,7 @@ fun QuestHome() {
         }
     }
     val camWin = wins.getValue(Win.CAMERA)
-    val camWanted = camGranted && (passthrough || handsOn || (camWin.running && camWin.open))
+    val camWanted = camGranted && !arOn && (passthrough || handsOn || (camWin.running && camWin.open))
     DisposableEffect(camWanted, owner) {
         if (camWanted) {
             try { camCtl.bindToLifecycle(owner) } catch (e: Exception) { }
@@ -212,7 +223,7 @@ fun QuestHome() {
         }
     }
     // Щипок = касание: отправляем настоящие события касания в окно приложения
-    LaunchedEffect(handsOn, frontCam, passthrough) {
+    LaunchedEffect(handsOn, frontCam, passthrough, arOn) {
         if (!handsOn) {
             handPtr = null
             handPinch = false
@@ -248,8 +259,8 @@ fun QuestHome() {
                     smooth = null
                     return@collect
                 }
-                val p4 = handPoint(hands, 4, w, h, frontCam, passthrough)
-                val p8 = handPoint(hands, 8, w, h, frontCam, passthrough)
+                val p4 = handPoint(hands, 4, w, h, frontCam && !arOn, passthrough)
+                val p8 = handPoint(hands, 8, w, h, frontCam && !arOn, passthrough)
                 val mid = Offset((p4.x + p8.x) / 2f, (p4.y + p8.y) / 2f)
                 val prev = smooth
                 val sm = if (prev == null) mid else Offset(prev.x + (mid.x - prev.x) * 0.55f, prev.y + (mid.y - prev.y) * 0.55f)
@@ -268,7 +279,51 @@ fun QuestHome() {
         }
     }
 
+    // ── 6DoF головы через ARCore ──
+    DisposableEffect(arOn, camGranted) {
+        var t: ArTracker? = null
+        if (arOn && camGranted) {
+            val main = Handler(Looper.getMainLooper())
+            val act = ctx.findActivity()
+            val nt = ArTracker(
+                ctx,
+                onPose = { m, p -> main.post { cam.onAr(m, p) } },
+                onBg = { b -> main.post { arFrame = b.asImageBitmap() } },
+                onStatus = { msg ->
+                    main.post {
+                        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                        arOn = false
+                    }
+                }
+            )
+            if (act != null && nt.prepare(act)) {
+                nt.start()
+                t = nt
+            } else {
+                arOn = false
+            }
+        }
+        arRef[0] = t
+        onDispose {
+            t?.stop()
+            arRef[0] = null
+            cam.arStop()
+            arFrame = null
+        }
+    }
+    SideEffect {
+        arRef[0]?.let {
+            it.wantBg = passthrough
+            it.wantHands = handsOn
+            it.hand = tracker
+        }
+    }
+
     fun takePhoto() {
+        if (arOn) {
+            Toast.makeText(ctx, "Фото недоступно в режиме 6DoF", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!camGranted) { requestCam(); return }
         val name = "QuestUI_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val values = ContentValues().apply {
@@ -369,7 +424,7 @@ fun QuestHome() {
             .drawBehind {
                 val f = size.width * 0.62f
                 starField.forEach { (az, el, s) ->
-                    if (cam.project(az, el, f, starTmp)) {
+                    if (cam.project(az, el, f, starTmp, true)) {
                         val x = size.width / 2 + starTmp[0]
                         val y = size.height / 2 + starTmp[1]
                         if (x > -10f && x < size.width + 10f && y > -10f && y < size.height + 10f) {
@@ -463,7 +518,17 @@ fun QuestHome() {
         }
 
         // Passthrough: картинка с камеры вместо фона
-        if (passthrough && camGranted) {
+        if (passthrough && arOn) {
+            arFrame?.let {
+                Image(
+                    bitmap = it,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        if (passthrough && camGranted && !arOn) {
             AndroidView(
                 factory = { c ->
                     PreviewView(c).apply {
@@ -504,7 +569,8 @@ fun QuestHome() {
                             controller = camCtl,
                             granted = camGranted,
                             passthrough = passthrough,
-                            active = s.open,
+                            active = s.open && !arOn,
+                            busy = arOn,
                             onRequest = { requestCam() },
                             onShot = { takePhoto() },
                             onFlip = { frontCam = !frontCam },
@@ -609,6 +675,18 @@ fun QuestHome() {
             ) {
                 Icon(Icons.Filled.PanTool, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
             }
+            HudChip(
+                onClick = {
+                    arOn = !arOn
+                    if (arOn) {
+                        frontCam = false
+                        requestCam()
+                    }
+                },
+                label = if (arOn) "6DoF: вкл" else "6DoF: выкл"
+            ) {
+                Icon(Icons.Filled.ThreeDRotation, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
+            }
             HudChip(onClick = { cam.recenter() }, label = "Центрировать") {
                 Icon(Icons.Filled.CenterFocusStrong, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
             }
@@ -633,8 +711,8 @@ fun QuestHome() {
                     handBones.forEach { (a, b) ->
                         drawLine(
                             bone,
-                            handPoint(hands, a, size.width, size.height, frontCam, passthrough),
-                            handPoint(hands, b, size.width, size.height, frontCam, passthrough),
+                            handPoint(hands, a, size.width, size.height, frontCam && !arOn, passthrough),
+                            handPoint(hands, b, size.width, size.height, frontCam && !arOn, passthrough),
                             strokeWidth = 2.dp.toPx()
                         )
                     }
@@ -642,7 +720,7 @@ fun QuestHome() {
                         drawCircle(
                             Color(0xFF3B82F6),
                             3.dp.toPx(),
-                            handPoint(hands, i, size.width, size.height, frontCam, passthrough)
+                            handPoint(hands, i, size.width, size.height, frontCam && !arOn, passthrough)
                         )
                     }
                 }

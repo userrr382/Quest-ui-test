@@ -31,6 +31,9 @@ fun wrapPi(a: Float): Float {
     return x
 }
 
+/** Радиус сферы, на которой висят окна, в метрах. */
+private const val SPHERE_R = 1.6f
+
 private val RAD2DEG = (180.0 / PI).toFloat()
 
 /** Матрицы 3x3 хранятся построчно. Столбцы: 0 = право, 1 = верх, 2 = «назад к вам». */
@@ -106,13 +109,20 @@ class Camera {
     private var dragPitch = 0f
     private val tmp = FloatArray(2)
 
+    // 6DoF (ARCore): положение головы в метрах относительно точки центрирования
+    var arActive by mutableStateOf(false); private set
+    private var arBase: FloatArray? = null
+    private var arP0 = FloatArray(3)
+    private val posLocal = FloatArray(3)
+    private val pos = FloatArray(3)
+
     /** Режим с матрицей поворота (GAME_ROTATION_VECTOR или ROTATION_VECTOR). */
     internal fun onMatrix(r: FloatArray, rot: Int) {
         System.arraycopy(r, 0, cur, 0, 9)
         haveCur = true
         lastRot = rot
         val b = base ?: cur.copyOf().also { base = it; baseRot = rot }
-        if (!gyroEnabled) return
+        if (!gyroEnabled || arActive) return
 
         // M = B^T * cur: оси устройства сейчас, записанные в осях устройства при центрировании
         val m = FloatArray(9)
@@ -155,7 +165,7 @@ class Camera {
     /** Запасной режим: интегрируем угловую скорость гироскопа (рад/с). */
     internal fun onGyro(wx: Float, wy: Float, wz: Float, dt: Float, rot: Int) {
         lastRot = rot
-        if (!gyroEnabled || dt <= 0f || dt > 0.2f) return
+        if (!gyroEnabled || arActive || dt <= 0f || dt > 0.2f) return
         toScreen(rot, wx, wy, tmp)
         val r = tmp[0] * dt   // вокруг оси «право»
         val u = tmp[1] * dt   // вокруг оси «верх»
@@ -174,6 +184,7 @@ class Camera {
 
     /** Считать текущее положение устройства «взглядом прямо». */
     fun recenter() {
+        arBase = null
         if (haveCur) { base = cur.copyOf(); baseRot = lastRot }
         System.arraycopy(identity(), 0, s, 0, 9)
         System.arraycopy(identity(), 0, g, 0, 9)
@@ -201,7 +212,44 @@ class Camera {
         val pitch = floatArrayOf(1f, 0f, 0f, 0f, cp, -sp, 0f, sp, cp)
         val res = mul(mul(yaw, s), pitch)
         System.arraycopy(res, 0, o, 0, 9)
+        // Сдвиг головы в тех же осях, что и ориентация (с учётом поворота пальцем)
+        pos[0] = cy * posLocal[0] + sy * posLocal[2]
+        pos[1] = posLocal[1]
+        pos[2] = -sy * posLocal[0] + cy * posLocal[2]
         rev++
+    }
+
+    /**
+     * Данные ARCore: m (3x3 построчно, столбцы = право, верх, назад камеры) и положение p в метрах.
+     * Всё считается относительно кадра, который был при центрировании.
+     */
+    fun onAr(m: FloatArray, p: FloatArray) {
+        var b = arBase
+        if (b == null) {
+            b = m.copyOf()
+            arBase = b
+            arP0 = p.copyOf()
+        }
+        val res = FloatArray(9)
+        for (i in 0..2) for (j in 0..2) {
+            var sum = 0f
+            for (k in 0..2) sum += b[k * 3 + i] * m[k * 3 + j]
+            res[i * 3 + j] = sum
+        }
+        val dx = p[0] - arP0[0]; val dy = p[1] - arP0[1]; val dz = p[2] - arP0[2]
+        for (i in 0..2) posLocal[i] = b[i] * dx + b[3 + i] * dy + b[6 + i] * dz
+        System.arraycopy(res, 0, s, 0, 9)
+        orthonormalize(s)
+        arActive = true
+        publish()
+    }
+
+    fun arStop() {
+        arActive = false
+        arBase = null
+        posLocal.fill(0f)
+        System.arraycopy(identity(), 0, s, 0, 9)
+        publish()
     }
 
     /**
@@ -212,12 +260,18 @@ class Camera {
         val cx = xPx / focalPx
         val cy = -yPx / focalPx
         val cz = -1f
-        val wx = o[0] * cx + o[1] * cy + o[2] * cz
-        val wy = o[3] * cx + o[4] * cy + o[5] * cz
-        val wz = o[6] * cx + o[7] * cy + o[8] * cz
+        var wx = o[0] * cx + o[1] * cy + o[2] * cz
+        var wy = o[3] * cx + o[4] * cy + o[5] * cz
+        var wz = o[6] * cx + o[7] * cy + o[8] * cz
         val l = sqrt(wx * wx + wy * wy + wz * wz).coerceAtLeast(1e-6f)
-        out[0] = atan2(wx, -wz)
-        out[1] = asin((wy / l).coerceIn(-1f, 1f))
+        wx /= l; wy /= l; wz /= l
+        // Луч из головы пересекает сферу радиуса R вокруг точки центрирования
+        val b = pos[0] * wx + pos[1] * wy + pos[2] * wz
+        val c = pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2] - SPHERE_R * SPHERE_R
+        val t = -b + sqrt((b * b - c).coerceAtLeast(0f))
+        val qx = pos[0] + t * wx; val qy = pos[1] + t * wy; val qz = pos[2] + t * wz
+        out[0] = atan2(qx, -qz)
+        out[1] = asin((qy / SPHERE_R).coerceIn(-1f, 1f))
     }
 
     /**
@@ -226,18 +280,23 @@ class Camera {
      * [3] наклон по Y в градусах, [4] наклон по X в градусах, [5] крен в градусах.
      * Возвращает false, если точка за спиной.
      */
-    fun project(az: Float, el: Float, focalPx: Float, out: FloatArray): Boolean {
+    fun project(az: Float, el: Float, focalPx: Float, out: FloatArray, far: Boolean = false): Boolean {
         if (rev < 0) return false // чтение состояния, чтобы слой перерисовывался
         val ce = cos(el); val se = sin(el)
         val ca = cos(az); val sa = sin(az)
         // направление на панель в мире
         val wx = sa * ce; val wy = se; val wz = -ca * ce
+        // точка на сфере радиуса R минус положение головы (для далёких звёзд голова не смещается)
+        val rr = if (far) 1f else SPHERE_R
+        val rx = wx * rr - (if (far) 0f else pos[0])
+        val ry = wy * rr - (if (far) 0f else pos[1])
+        val rz = wz * rr - (if (far) 0f else pos[2])
         // в осях камеры
-        val cx = wx * o[0] + wy * o[3] + wz * o[6]
-        val cy = wx * o[1] + wy * o[4] + wz * o[7]
-        val cz = wx * o[2] + wy * o[5] + wz * o[8]
+        val cx = rx * o[0] + ry * o[3] + rz * o[6]
+        val cy = rx * o[1] + ry * o[4] + rz * o[7]
+        val cz = rx * o[2] + ry * o[5] + rz * o[8]
         val d = -cz
-        if (d < 0.15f) return false
+        if (d < 0.15f * rr) return false
 
         // «право» панели и «верх» панели, их наклон к камере (компонента вдоль «назад»)
         val prBack = ca * o[2] + sa * o[8]
@@ -245,7 +304,7 @@ class Camera {
 
         out[0] = focalPx * cx / d
         out[1] = -focalPx * cy / d
-        out[2] = d
+        out[2] = d / rr
         out[3] = asin((-prBack).coerceIn(-1f, 1f)) * RAD2DEG
         out[4] = asin((-puBack).coerceIn(-1f, 1f)) * RAD2DEG
         out[5] = atan2(o[3], o[4]) * RAD2DEG

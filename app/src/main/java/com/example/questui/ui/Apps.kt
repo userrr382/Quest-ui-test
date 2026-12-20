@@ -69,6 +69,7 @@ internal fun CameraApp(
     granted: Boolean,
     passthrough: Boolean,
     active: Boolean,
+    busy: Boolean = false,
     onRequest: () -> Unit,
     onShot: () -> Unit,
     onFlip: () -> Unit,
@@ -106,6 +107,14 @@ internal fun CameraApp(
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)
+            )
+        } else if (busy) {
+            Text(
+                "Камеру занял режим 6DoF",
+                color = Color.White,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).padding(16.dp)
             )
         } else if (active) {
             AndroidView(

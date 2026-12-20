@@ -86,7 +86,7 @@ internal class HandTracker(ctx: Context, private val state: HandState) : ImageAn
 
     override fun analyze(image: ImageProxy) {
         try {
-            val lmk = landmarker ?: return
+            if (landmarker == null) return
             var bmp = image.toBitmap()
             val rot = image.imageInfo.rotationDegrees
             if (rot != 0) {
@@ -94,6 +94,19 @@ internal class HandTracker(ctx: Context, private val state: HandState) : ImageAn
                 m.postRotate(rot.toFloat())
                 bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
             }
+            processBitmap(bmp)
+        } catch (e: Exception) {
+            // пропускаем кадр
+        } finally {
+            image.close()
+        }
+    }
+
+    /** Кадр уже «вверх головой». Вызывается и из анализатора CameraX, и из кадров ARCore. */
+    @Synchronized
+    fun processBitmap(bmp: Bitmap) {
+        val lmk = landmarker ?: return
+        try {
             var ts = SystemClock.uptimeMillis()
             if (ts <= lastTs) ts = lastTs + 1
             lastTs = ts
@@ -114,8 +127,6 @@ internal class HandTracker(ctx: Context, private val state: HandState) : ImageAn
             main.post { state.rev++ }
         } catch (e: Exception) {
             // пропускаем кадр
-        } finally {
-            image.close()
         }
     }
 
