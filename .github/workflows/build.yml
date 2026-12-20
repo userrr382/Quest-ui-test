@@ -23,7 +23,14 @@ jobs:
           gradle-version: 8.7
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+        shell: bash
+        run: gradle assembleDebug --no-daemon 2>&1 | tee build.log
+
+      - name: Annotate build errors
+        if: failure()
+        run: |
+          msg=$(grep -E '^e: |error:|What went wrong|^> ' build.log | head -30 | sed 's/file:\/\/[^ ]*questui\///' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Build errors::$msg"
 
       - uses: actions/upload-artifact@v4
         with:

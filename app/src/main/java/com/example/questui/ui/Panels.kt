@@ -1,5 +1,6 @@
 package com.example.questui.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,36 +54,8 @@ import java.time.format.DateTimeFormatter
 
 // ───────────────────────────── данные ─────────────────────────────
 
-internal data class DockApp(val icon: ImageVector, val a: Color, val b: Color)
-internal data class AppCard(val name: String, val sub: String, val a: Color, val b: Color, val cat: Int)
 internal data class Chat(val name: String, val msg: String, val color: Color, val unread: Int = 0)
 internal data class Friend(val name: String, val status: String, val color: Color, val online: Boolean)
-
-internal val dockApps = listOf(
-    DockApp(Icons.Filled.VideoLibrary, Color(0xFF4F8CFF), Color(0xFF2B5FE0)), // Библиотека
-    DockApp(Icons.Filled.ShoppingBag, Color(0xFFFFA24A), Color(0xFFF2711C)),  // Магазин
-    DockApp(Icons.Filled.Forum, Color(0xFFA06BFF), Color(0xFF6B3FE0)),        // Сообщения
-    DockApp(Icons.Filled.PhotoCamera, Color(0xFFFF5D7A), Color(0xFFE02B57)),  // Камера
-    DockApp(Icons.Filled.Language, Color(0xFF2FD6C0), Color(0xFF0E9E94)),     // Браузер
-    DockApp(Icons.Filled.Movie, Color(0xFF3A3D46), Color(0xFF16181D)),        // Кино
-    DockApp(Icons.Filled.Groups, Color(0xFF59C2FF), Color(0xFF2B86D6)),       // Люди
-    DockApp(Icons.Filled.Settings, Color(0xFF8A93A3), Color(0xFF596070)),     // Настройки
-)
-
-internal val tabs = listOf("Всё", "Игры", "Приложения", "Социальное")
-
-private val cards = listOf(
-    AppCard("Beat Arena", "Игра · Ритм", Color(0xFF5B3DF5), Color(0xFFB44CFF), 1),
-    AppCard("Sky Racer", "Игра · Гонки", Color(0xFF0FA3B1), Color(0xFF3AD29F), 1),
-    AppCard("Fit Studio", "Фитнес", Color(0xFFFF6B4A), Color(0xFFFFB347), 2),
-    AppCard("Cinema", "Видео", Color(0xFF283593), Color(0xFF5C6BC0), 2),
-    AppCard("Puzzle Room", "Игра · Головоломка", Color(0xFF2E7D32), Color(0xFF9CCC65), 1),
-    AppCard("Galaxy Map", "Образование", Color(0xFF880E4F), Color(0xFFEC407A), 2),
-    AppCard("Music Lounge", "Социальное · Музыка", Color(0xFF00695C), Color(0xFF26C6DA), 3),
-    AppCard("Paint 3D", "Творчество", Color(0xFFF9A825), Color(0xFFFF7043), 2),
-    AppCard("Party Rooms", "Социальное", Color(0xFFC2185B), Color(0xFFFF8A65), 3),
-    AppCard("Chess Club", "Игра · Настольная", Color(0xFF37474F), Color(0xFF78909C), 1),
-)
 
 private val chats = listOf(
     Chat("Алекс", "Го играть?", Color(0xFF7A4BF7), 2),
@@ -108,10 +81,11 @@ private fun nowStr(): String = LocalTime.now().format(DateTimeFormatter.ofPatter
 
 @Composable
 internal fun QuestDock(
-    running: Set<Int>,
-    onApp: (Int) -> Unit,
+    running: Set<Win>,
+    onApp: (Win) -> Unit,
     onProfile: () -> Unit,
     onStatus: () -> Unit,
+    onAllApps: () -> Unit,
 ) {
     var time by remember { mutableStateOf(nowStr()) }
     LaunchedEffect(Unit) {
@@ -185,8 +159,8 @@ internal fun QuestDock(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            dockApps.forEachIndexed { i, a ->
-                DockIcon(a, i in running) { onApp(i) }
+            Win.values().forEach { w ->
+                DockIcon(w, w in running) { onApp(w) }
             }
         }
 
@@ -198,7 +172,7 @@ internal fun QuestDock(
                 .size(38.dp)
                 .clip(CircleShape)
                 .background(Q.Pill)
-                .clickable { },
+                .clickable(onClick = onAllApps),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Filled.Apps, null, tint = Q.TextPrimary, modifier = Modifier.size(20.dp))
@@ -207,7 +181,7 @@ internal fun QuestDock(
 }
 
 @Composable
-private fun DockIcon(app: DockApp, running: Boolean, onClick: () -> Unit) {
+private fun DockIcon(app: Win, running: Boolean, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
@@ -230,15 +204,17 @@ private fun DockIcon(app: DockApp, running: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Тонкая белая «ручка» под доком: за неё в Quest перетаскивают панель. */
+/** Тонкая белая «ручка» под доком: за неё перетаскивают док. Область касания больше самой полоски. */
 @Composable
 internal fun Handle() {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.85f))
-    )
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(110.dp, 5.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.85f))
+        )
+    }
 }
 
 // ───────────────────────────── строка окна ─────────────────────────────
@@ -290,15 +266,30 @@ private fun BarButton(icon: ImageVector, onClick: () -> Unit) {
 
 // ───────────────────────────── библиотека ─────────────────────────────
 
+internal val tabs = listOf("Всё", "Встроенные", "Устройство")
+internal val builtInApps = listOf(Win.CAMERA, Win.BROWSER, Win.NOTES, Win.CALC, Win.CHAT, Win.FRIENDS)
+
+private sealed interface LibItem { val key: String }
+private class BuiltItem(val win: Win) : LibItem { override val key: String = "b:" + win.name }
+private class DevItem(val app: DeviceApp) : LibItem { override val key: String = "d:" + app.pkg }
+
 @Composable
 internal fun LibraryWindow(
     selectedTab: Int,
     onTab: (Int) -> Unit,
-    selectedCard: Int,
-    onCard: (Int) -> Unit,
+    devApps: List<DeviceApp>?,
+    onBuiltIn: (Win) -> Unit,
+    onDevice: (DeviceApp) -> Unit,
 ) {
-    val visible = remember(selectedTab) {
-        if (selectedTab == 0) cards else cards.filter { it.cat == selectedTab }
+    val libItems = remember(selectedTab, devApps) {
+        val b = builtInApps.map { BuiltItem(it) }
+        val d = (devApps ?: emptyList()).map { DevItem(it) }
+        val all: List<LibItem> = when (selectedTab) {
+            1 -> b
+            2 -> d
+            else -> b + d
+        }
+        all
     }
     Box(
         Modifier
@@ -333,17 +324,6 @@ internal fun LibraryWindow(
                         }
                     }
                 }
-                Row(
-                    Modifier
-                        .clip(CircleShape)
-                        .background(Q.Pill)
-                        .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Недавние", color = Q.TextPrimary, fontSize = 13.sp)
-                    Icon(Icons.Filled.ArrowDropDown, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(8.dp))
                 Box(
                     Modifier.size(36.dp).clip(CircleShape).background(Q.Pill),
                     contentAlignment = Alignment.Center
@@ -351,76 +331,64 @@ internal fun LibraryWindow(
                     Icon(Icons.Filled.Search, null, tint = Q.TextPrimary, modifier = Modifier.size(19.dp))
                 }
             }
+            if (selectedTab != 1 && devApps == null) {
+                Text("Загрузка приложений…", color = Q.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(start = 26.dp, bottom = 8.dp))
+            } else if (selectedTab == 2 && devApps != null && devApps.isEmpty()) {
+                Text("Приложения не найдены", color = Q.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(start = 26.dp, bottom = 8.dp))
+            }
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(150.dp),
+                columns = GridCells.Adaptive(130.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(start = 26.dp, end = 26.dp, bottom = 26.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(visible, key = { it.name }) { c ->
-                    val idx = cards.indexOf(c)
-                    CardTile(c, selected = idx == selectedCard) { onCard(if (idx == selectedCard) -1 else idx) }
+                items(libItems, key = { item -> item.key }) { item ->
+                    when (item) {
+                        is BuiltItem -> AppTile(
+                            item.win.title, "Встроенное",
+                            Brush.linearGradient(listOf(item.win.a, item.win.b)),
+                            { onBuiltIn(item.win) }
+                        ) {
+                            Icon(item.win.icon, null, tint = Color.White, modifier = Modifier.size(38.dp))
+                        }
+                        is DevItem -> AppTile(
+                            item.app.label, "Приложение",
+                            Brush.linearGradient(listOf(Q.Pill, Q.Pill)),
+                            { onDevice(item.app) }
+                        ) {
+                            val bmp = item.app.icon
+                            if (bmp != null) Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(52.dp))
+                            else Icon(Icons.Filled.Apps, null, tint = Q.TextPrimary, modifier = Modifier.size(38.dp))
+                        }
+                    }
                 }
             }
-        }
-        // шеврон на левом краю окна, как в Quest
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .offset(x = 6.dp)
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(Q.Pill),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Filled.ChevronLeft, null, tint = Q.TextSecondary, modifier = Modifier.size(16.dp))
         }
     }
 }
 
 @Composable
-private fun CardTile(c: AppCard, selected: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier.graphicsLayer {
-            val s = if (selected) 1.03f else 1f
-            scaleX = s; scaleY = s
-        },
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+private fun AppTile(
+    name: String,
+    sub: String,
+    brush: Brush,
+    onClick: () -> Unit,
+    art: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1.55f)
                 .clip(Round22)
-                .background(Brush.linearGradient(listOf(c.a, c.b)))
-                .then(if (selected) Modifier.border(2.5.dp, Color.White, Round22) else Modifier)
+                .background(brush)
                 .clickable(onClick = onClick),
-            contentAlignment = Alignment.BottomStart
-        ) {
-            Text(
-                c.name.first().toString(),
-                color = Color.White.copy(alpha = 0.92f),
-                fontSize = 36.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 14.dp, bottom = 8.dp)
-            )
-            if (selected) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(10.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text("Запустить", color = Color(0xFF111318), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
+            contentAlignment = Alignment.Center
+        ) { art() }
         Column(Modifier.padding(horizontal = 4.dp)) {
-            Text(c.name, color = Q.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-            Text(c.sub, color = Q.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, color = Q.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = Q.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -534,11 +502,10 @@ internal fun FriendsPanel() {
 // ───────────────────────────── быстрые настройки ─────────────────────────────
 
 @Composable
-internal fun QuickSettings(onClose: () -> Unit) {
+internal fun QuickSettings(onClose: () -> Unit, passthrough: Boolean, onPassthrough: () -> Unit) {
     var wifi by remember { mutableStateOf(true) }
     var bt by remember { mutableStateOf(true) }
     var dnd by remember { mutableStateOf(false) }
-    var rec by remember { mutableStateOf(false) }
     var bright by remember { mutableFloatStateOf(0.7f) }
     var vol by remember { mutableFloatStateOf(0.5f) }
 
@@ -567,7 +534,7 @@ internal fun QuickSettings(onClose: () -> Unit) {
             Tile(Icons.Filled.Wifi, "Wi-Fi", wifi, Modifier.weight(1f)) { wifi = !wifi }
             Tile(Icons.Filled.Bluetooth, "Bluetooth", bt, Modifier.weight(1f)) { bt = !bt }
             Tile(Icons.Filled.DoNotDisturbOn, "Не беспокоить", dnd, Modifier.weight(1f)) { dnd = !dnd }
-            Tile(Icons.Filled.FiberManualRecord, "Запись", rec, Modifier.weight(1f)) { rec = !rec }
+            Tile(Icons.Filled.Visibility, "Passthrough", passthrough, Modifier.weight(1f)) { onPassthrough() }
         }
         SliderRow(Icons.Filled.WbSunny, bright) { bright = it }
         SliderRow(Icons.Filled.VolumeUp, vol) { vol = it }

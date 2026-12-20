@@ -205,6 +205,22 @@ class Camera {
     }
 
     /**
+     * Обратная проекция: точка экрана (px от центра, y вниз) в az/el на сфере.
+     * out[0] = az, out[1] = el (радианы).
+     */
+    fun unproject(xPx: Float, yPx: Float, focalPx: Float, out: FloatArray) {
+        val cx = xPx / focalPx
+        val cy = -yPx / focalPx
+        val cz = -1f
+        val wx = o[0] * cx + o[1] * cy + o[2] * cz
+        val wy = o[3] * cx + o[4] * cy + o[5] * cz
+        val wz = o[6] * cx + o[7] * cy + o[8] * cz
+        val l = sqrt(wx * wx + wy * wy + wz * wz).coerceAtLeast(1e-6f)
+        out[0] = atan2(wx, -wz)
+        out[1] = asin((wy / l).coerceIn(-1f, 1f))
+    }
+
+    /**
      * Проекция панели, закреплённой в точке сферы (az вправо, el вверх, радианы).
      * out: [0] x px от центра, [1] y px от центра (вниз), [2] глубина (1 = прямо по взгляду),
      * [3] наклон по Y в градусах, [4] наклон по X в градусах, [5] крен в градусах.
