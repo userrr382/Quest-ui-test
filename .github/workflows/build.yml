@@ -29,7 +29,7 @@ jobs:
       - name: Annotate build errors
         if: failure()
         run: |
-          msg=$(grep -E '^e: |error:|What went wrong|^> ' build.log | head -30 | sed 's/file:\/\/[^ ]*questui\///' | awk '{printf "%s%%0A", $0}')
+          msg=$((grep -E '^e: ' build.log; grep -A8 'What went wrong' build.log) | head -30 | sed 's/file:\/\/[^ ]*questui\///' | awk '{printf "%s%%0A", $0}')
           echo "::error title=Build errors::$msg"
 
       - uses: actions/upload-artifact@v4
