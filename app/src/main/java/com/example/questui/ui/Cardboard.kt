@@ -28,67 +28,18 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/**
- * Профиль смотрового устройства Google Cardboard: расстояние между линзами, от экрана до линзы,
- * от нижнего края (лотка) до центра линзы и коэффициенты искажения линзы.
- */
-internal class CbProfile(
-    val name: String,
-    val ipd: Float,
-    val s2l: Float,
-    val tray: Float,
-    val k1: Float,
-    val k2: Float,
-)
-
-internal val cbProfiles = listOf(
-    CbProfile("Cardboard V2", 0.064f, 0.039f, 0.035f, 0.34f, 0.55f),
-    CbProfile("Cardboard V1", 0.060f, 0.042f, 0.035f, 0.441f, 0.156f),
-)
-
-/** Положение пользователя глаз относительно сферы интерфейса, метры (как SPHERE_R в Camera). */
+/** Расстояние до интерфейса в метрах (как SPHERE_R в Camera): отсюда параллакс глаз. */
 private const val UI_DISTANCE = 1.6f
-
-/** Радиус без искажения по радиусу с искажением: r_d = r_u (1 + k1 r_u² + k2 r_u⁴). */
-private fun unwarp(rd: Float, p: CbProfile): Float {
-    var ru = rd
-    repeat(8) {
-        val r2 = ru * ru
-        val f = ru * (1f + p.k1 * r2 + p.k2 * r2 * r2) - rd
-        val df = 1f + 3f * p.k1 * r2 + 5f * p.k2 * r2 * r2
-        ru -= f / df
-    }
-    return ru
-}
-
-internal class CbGeom(
-    val lensLx: Float, val lensRx: Float, val lensY: Float,
-    val ppm: Float, val tx: Float, val ty: Float,
-)
-
-/** w, h: полный экран в пикселях. */
-internal fun cbGeom(p: CbProfile, xdpi: Float, w: Float, h: Float): CbGeom {
-    val ppm = xdpi / 0.0254f
-    val half = p.ipd / 2f * ppm
-    val lx = w / 2f - half
-    val rx = w / 2f + half
-    val ly = h - p.tray * ppm
-    val dx = max(lx, w / 2f - lx) / ppm / p.s2l
-    val dy = max(ly, h - ly) / ppm / p.s2l
-    return CbGeom(lx, rx, ly, ppm, unwarp(dx, p), unwarp(dy, p))
-}
 
 internal fun physicalDpi(ctx: android.content.Context): Float {
     val dm = ctx.resources.displayMetrics
     return if (dm.xdpi > 50f) dm.xdpi else dm.densityDpi.toFloat()
 }
 
-/** Фокусное расстояние в пикселях вида одного глаза (hw: ширина глаза, h: высота), чтобы закрыть поле зрения линзы. */
-internal fun cardboardFocal(p: CbProfile, xdpi: Float, hw: Float, h: Float): Float {
-    val g = cbGeom(p, xdpi, hw * 2f, h)
-    return min(hw / (2f * g.tx), h / (2f * g.ty))
-}
-
+/**
+ * Как DistortionMesh в Cardboard SDK: точка экрана s (в тангенсах от центра линзы) берёт текстуру глаза
+ * в точке Distort(s) = s * (1 + k1 r² + k2 r⁴ ...). Вне поля зрения глаза чёрный цвет.
+ */
 private const val LENS_AGSL = """
 uniform shader content;
 uniform float2 res;
@@ -96,28 +47,27 @@ uniform float2 lensL;
 uniform float2 lensR;
 uniform float ppm;
 uniform float s2l;
-uniform float2 kk;
+uniform float3 kk;
+uniform float4 tf;
 uniform float fpx;
 uniform float2 cc;
 uniform float par;
 half4 main(float2 fragCoord) {
     bool isLeft = fragCoord.x < res.x * 0.5;
     float2 lens = isLeft ? lensL : lensR;
-    float2 d = (fragCoord - lens) / (ppm * s2l);
-    float rd = length(d);
-    float ru = rd;
-    for (int i = 0; i < 8; i++) {
-        float r2 = ru * ru;
-        float f = ru * (1.0 + kk.x * r2 + kk.y * r2 * r2) - rd;
-        float df = 1.0 + 3.0 * kk.x * r2 + 5.0 * kk.y * r2 * r2;
-        ru = ru - f / df;
-    }
-    float2 t = rd > 0.00001 ? d * (ru / rd) : float2(0.0);
-    t.x = t.x - (isLeft ? par : -par);
-    float2 p = cc + t * fpx;
-    if (p.x < 0.0 || p.y < 0.0 || p.x > cc.x * 2.0 || p.y > cc.y * 2.0) {
+    float2 s = (fragCoord - lens) / (ppm * s2l);
+    s.y = -s.y;
+    float r2 = dot(s, s);
+    float f = 1.0 + kk.x * r2 + kk.y * r2 * r2 + kk.z * r2 * r2 * r2;
+    float2 t = s * f;
+    float tl = isLeft ? tf.x : tf.y;
+    float tr = isLeft ? tf.y : tf.x;
+    if (t.x < -tl || t.x > tr || t.y < -tf.z || t.y > tf.w) {
         return half4(0.0, 0.0, 0.0, 1.0);
     }
+    t.x = t.x - (isLeft ? par : -par);
+    float2 p = float2(cc.x + (t.x - (tr - tl) * 0.5) * fpx,
+                      cc.y - (t.y - (tf.w - tf.z) * 0.5) * fpx);
     return content.eval(p);
 }
 """
@@ -160,7 +110,7 @@ internal object CardboardInput {
  * Центры линз, их расстояние и искажение берутся из профиля шлема и реальных размеров экрана.
  * С Android 13 искажение считает шейдер, ниже просто делится экран.
  */
-internal fun Modifier.cardboard(on: Boolean, profile: CbProfile): Modifier = if (!on) this else composed {
+internal fun Modifier.cardboard(on: Boolean, profile: CbParams): Modifier = if (!on) this else composed {
     val ctx = LocalContext.current
     val content = rememberGraphicsLayer()
     val eyes = rememberGraphicsLayer()
@@ -182,7 +132,7 @@ internal fun Modifier.cardboard(on: Boolean, profile: CbProfile): Modifier = if 
             CardboardInput.screenH = h
             CardboardInput.density = density
             val g = cbGeom(profile, xdpi, w2, h)
-            val fpx = min(hw / (2f * g.tx), h / (2f * g.ty))
+            val fpx = min(hw / g.texW, h / g.texH)
             drawRect(Color.Black, size = Size(w2, h))
             if (Build.VERSION.SDK_INT >= 33 && shader != null) {
                 shader.setFloatUniform("res", w2, h)
@@ -190,7 +140,10 @@ internal fun Modifier.cardboard(on: Boolean, profile: CbProfile): Modifier = if 
                 shader.setFloatUniform("lensR", g.lensRx, g.lensY)
                 shader.setFloatUniform("ppm", g.ppm)
                 shader.setFloatUniform("s2l", profile.s2l)
-                shader.setFloatUniform("kk", profile.k1, profile.k2)
+                val kk = FloatArray(3)
+                for (i in 0 until min(3, profile.k.size)) kk[i] = profile.k[i]
+                shader.setFloatUniform("kk", kk)
+                shader.setFloatUniform("tf", g.tOuter, g.tInner, g.tBottom, g.tTop)
                 shader.setFloatUniform("fpx", fpx)
                 shader.setFloatUniform("cc", hw / 2f, h / 2f)
                 shader.setFloatUniform("par", profile.ipd / 2f / UI_DISTANCE)

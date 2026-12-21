@@ -519,8 +519,9 @@ internal fun SettingsPage(
     onPassthrough: () -> Unit,
     cardboard: Boolean,
     onCardboard: () -> Unit,
-    cbProfile: Int,
-    onCbProfile: (Int) -> Unit,
+    viewerName: String,
+    onScan: () -> Unit,
+    onResetViewer: () -> Unit,
 ) {
     var wifi by remember { mutableStateOf(true) }
     var bt by remember { mutableStateOf(true) }
@@ -575,27 +576,24 @@ internal fun SettingsPage(
             Tile(Icons.Filled.WbSunny, "Тёмная тема", Q.dark, Modifier.weight(1f)) { Q.dark = !Q.dark }
         }
 
-        if (cardboard) {
-            Row(
-                Modifier.fillMaxWidth().clip(CircleShape).background(Q.Pill).padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                cbProfiles.forEachIndexed { i, pr ->
-                    val sel = i == cbProfile
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .clip(CircleShape)
-                            .background(if (sel) Q.PillSelected else Color.Transparent)
-                            .clickable { onCbProfile(i) }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(pr.name, color = if (sel) Q.OnSelected else Q.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
+        Text("Шлем Cardboard: $viewerName", color = Q.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("Сканировать QR" to onScan, "Cardboard v1" to onResetViewer).forEach { (t, act) ->
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(Q.Pill)
+                        .clickable { act() }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(t, color = Q.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
             }
-            Text("Нажатие на экран: клик по прицелу. Шестерёнка внизу меняет профиль, стрелка слева сверху выходит", color = Q.TextSecondary, fontSize = 11.sp)
+        }
+        if (cardboard) {
+            Text("Касание экрана: клик по прицелу. Шестерёнка внизу: сканировать QR шлема. Стрелка слева сверху: выход", color = Q.TextSecondary, fontSize = 11.sp)
         }
 
         Text("Быстрые настройки", color = Q.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)

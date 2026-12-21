@@ -136,7 +136,8 @@ fun QuestHome() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var passthrough by remember { mutableStateOf(false) }
     var cardboardOn by remember { mutableStateOf(false) }
-    var cbProfile by remember { mutableIntStateOf(0) }
+    var cbParams by remember { mutableStateOf(loadCbParams(ctx)) }
+    var scanning by remember { mutableStateOf(false) }
     var cbTrig by remember { mutableStateOf(false) }
     var frontCam by remember { mutableStateOf(false) }
     var ray by remember { mutableStateOf<Offset?>(null) }
@@ -190,7 +191,7 @@ fun QuestHome() {
         }
     }
     val camWin = wins.getValue(Win.CAMERA)
-    val camWanted = camGranted && !arOn && (passthrough || handsOn || (camWin.running && camWin.open))
+    val camWanted = camGranted && !arOn && (passthrough || handsOn || scanning || (camWin.running && camWin.open))
     DisposableEffect(camWanted, owner) {
         if (camWanted) {
             try { camCtl.bindToLifecycle(owner) } catch (e: Exception) { }
@@ -212,9 +213,30 @@ fun QuestHome() {
     val tracker by produceState<HandTracker?>(null, handsOn) {
         if (handsOn && value == null) value = withContext(Dispatchers.IO) { HandTracker(ctx, hands) }
     }
-    LaunchedEffect(handsOn, tracker, camGranted) {
+    LaunchedEffect(handsOn, tracker, camGranted, scanning) {
         val t = tracker
-        if (handsOn && camGranted && t != null) {
+        if (scanning && camGranted) {
+            // Ищем QR-код шлема, как в Cardboard SDK
+            var last = ""
+            var lastAt = 0L
+            camCtl.setImageAnalysisAnalyzer(analysisExecutor, QrAnalyzer { text ->
+                val now = SystemClock.uptimeMillis()
+                if (text == last && now - lastAt < 4000) return@QrAnalyzer
+                last = text
+                lastAt = now
+                val r = cbParamsFromQr(text)
+                Handler(Looper.getMainLooper()).post {
+                    if (r == null) {
+                        Toast.makeText(ctx, "Это не QR-код шлема Cardboard", Toast.LENGTH_SHORT).show()
+                    } else {
+                        saveCbParams(ctx, r.first)
+                        cbParams = r.second
+                        scanning = false
+                        Toast.makeText(ctx, "Шлем: " + r.second.name, Toast.LENGTH_LONG).show()
+                    }
+                }
+            })
+        } else if (handsOn && camGranted && t != null) {
             if (t.ok) {
                 camCtl.setImageAnalysisAnalyzer(analysisExecutor, t)
             } else {
@@ -409,12 +431,19 @@ fun QuestHome() {
 
     // Cardboard: масштаб вида считается по линзам, кнопка шлема кликает по центру обзора
     val focalK = if (cardboardOn && rootSize.width > 0) {
-        cardboardFocal(cbProfiles[cbProfile], physicalDpi(ctx), rootSize.width.toFloat(), rootSize.height.toFloat()) / rootSize.width
+        cardboardFocal(cbParams, physicalDpi(ctx), rootSize.width.toFloat(), rootSize.height.toFloat()) / rootSize.width
     } else 0.62f
+    fun startScan() {
+        cardboardOn = false
+        if (arOn) setTrack(1)
+        frontCam = false
+        scanning = true
+        requestCam()
+    }
     DisposableEffect(cardboardOn) {
         CardboardInput.active = cardboardOn
         CardboardInput.onTrigger = { d -> cbTrig = d }
-        CardboardInput.onGear = { cbProfile = (cbProfile + 1) % cbProfiles.size }
+        CardboardInput.onGear = { startScan() }
         CardboardInput.onBack = { cardboardOn = false }
         onDispose {
             CardboardInput.active = false
@@ -459,7 +488,7 @@ fun QuestHome() {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .cardboard(cardboardOn, cbProfiles[cbProfile])
+            .cardboard(cardboardOn, cbParams)
             .onSizeChanged { rootSize = it }
             .background(Brush.verticalGradient(listOf(Q.BgTop, Q.BgBottom)))
             // Луч-«указка» от низа экрана к пальцу. Заодно двигает окно, которое тащат
@@ -607,7 +636,7 @@ fun QuestHome() {
         }
         // Камера CameraX стартует только при подключённом PreviewView. Для трекинга рук без
         // Passthrough ставим такой же, но невидимый.
-        if ((passthrough || handsOn) && camGranted && !arOn) {
+        if ((passthrough || handsOn) && camGranted && !arOn && !scanning) {
             AndroidView(
                 factory = { c ->
                     PreviewView(c).apply {
@@ -620,6 +649,40 @@ fun QuestHome() {
                     .fillMaxSize()
                     .graphicsLayer { alpha = if (passthrough) 1f else 0.01f }
             )
+        }
+
+        // Сканирование QR-кода шлема
+        if (scanning) {
+            Box(Modifier.fillMaxSize().zIndex(40_000f).background(Color.Black)) {
+                if (camGranted && !arOn) {
+                    AndroidView(
+                        factory = { c ->
+                            PreviewView(c).apply {
+                                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                                scaleType = PreviewView.ScaleType.FILL_CENTER
+                                this.controller = camCtl
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Column(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        if (camGranted) "Наведите камеру на QR-код на шлеме Cardboard" else "Нужно разрешение на камеру",
+                        color = Color.White, fontSize = 15.sp,
+                        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    Text(
+                        "Отмена", color = Color.White, fontSize = 14.sp,
+                        modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.2f))
+                            .clickable { scanning = false }.padding(horizontal = 22.dp, vertical = 9.dp)
+                    )
+                }
+            }
         }
 
         // Окна
@@ -654,8 +717,12 @@ fun QuestHome() {
                                 passthrough = passthrough,
                                 onPassthrough = { togglePassthrough() },
                                 cardboard = cardboardOn,
-                                cbProfile = cbProfile,
-                                onCbProfile = { cbProfile = it },
+                                viewerName = cbParams.name,
+                                onScan = { startScan() },
+                                onResetViewer = {
+                                    saveCbParams(ctx, null)
+                                    cbParams = cbV1
+                                },
                                 onCardboard = {
                                     cardboardOn = !cardboardOn
                                     // В шлеме нужен поворот головы

@@ -38,5 +38,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.3.4")
     implementation("androidx.camera:camera-view:1.3.4")
     implementation("com.google.mediapipe:tasks-vision:0.10.14")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.ar:core:1.44.0")
 }
