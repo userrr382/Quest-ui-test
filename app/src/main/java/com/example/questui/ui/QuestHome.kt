@@ -555,7 +555,9 @@ fun QuestHome() {
                 )
             }
         }
-        if (passthrough && camGranted && !arOn) {
+        // Камера CameraX стартует только при подключённом PreviewView. Для трекинга рук без
+        // Passthrough ставим такой же, но невидимый.
+        if ((passthrough || handsOn) && camGranted && !arOn) {
             AndroidView(
                 factory = { c ->
                     PreviewView(c).apply {
@@ -564,7 +566,9 @@ fun QuestHome() {
                         this.controller = camCtl
                     }
                 },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = if (passthrough) 1f else 0.01f }
             )
         }
 
