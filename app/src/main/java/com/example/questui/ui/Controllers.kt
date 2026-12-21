@@ -94,6 +94,9 @@ internal fun loadObj(ctx: Context, asset: String, texW: Float, texH: Float): Obj
     return ObjModel(pos.toFloatArray(), nrm.toFloatArray(), uv.toFloatArray(), idx.toShortArray())
 }
 
+/** Рука, найденная трекингом: на ней рисуется модель контроллера. */
+internal class TrackedHand(val right: Boolean, val cx: Float, val cy: Float, val size: Float, val roll: Float)
+
 /** Две модели контроллеров Quest, нарисованные внизу экрана. Правый «целится» в палец, из него идёт луч. */
 internal class ControllerRig(
     private val left: ObjModel,
@@ -118,14 +121,26 @@ internal class ControllerRig(
 
     /**
      * Рисует оба контроллера. aim: точка касания (экран), если есть.
-     * Возвращает экранную точку, из которой выходит луч правого контроллера.
+     * tracked: если рука найдена, соответствующий контроллер рисуется на ней, второй стоит внизу.
+     * Возвращает экранную точку, из которой выходит луч.
      */
-    fun draw(c: Canvas, w: Float, h: Float, aim: Offset?): Offset {
+    fun draw(c: Canvas, w: Float, h: Float, aim: Offset?, tracked: TrackedHand? = null): Offset {
         val size = h * 0.36f
         val rcx = w * 0.84f
         val rcy = h * 0.86f
         val lcx = w * 0.16f
         val lcy = h * 0.86f
+
+        if (tracked != null) {
+            return if (tracked.right) {
+                drawModel(c, left, lcx, lcy, size, 0.55f, 0f, -0.2f)
+                drawModel(c, right, tracked.cx, tracked.cy, tracked.size, -0.55f, 0f, tracked.roll)
+            } else {
+                val o = drawModel(c, left, tracked.cx, tracked.cy, tracked.size, 0.55f, 0f, tracked.roll)
+                drawModel(c, right, rcx, rcy, size, -0.55f, 0f, 0.2f)
+                o
+            }
+        }
 
         var yaw = -0.55f
         var pitch = 0f

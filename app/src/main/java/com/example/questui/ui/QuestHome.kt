@@ -706,27 +706,46 @@ fun QuestHome() {
             var origin = Offset(size.width / 2f, size.height + 24.dp.toPx())
             if (handsOn) {
                 val rv = hands.rev
-                if (rv >= 0 && hands.present) {
+                val mir = frontCam && !arOn
+                if (rv >= 0 && hands.present && passthrough) {
+                    // С камерой на фоне видно настоящие руки: рисуем скелет
                     val bone = Color.White.copy(alpha = 0.85f)
                     handBones.forEach { (a, b) ->
                         drawLine(
                             bone,
-                            handPoint(hands, a, size.width, size.height, frontCam && !arOn, passthrough),
-                            handPoint(hands, b, size.width, size.height, frontCam && !arOn, passthrough),
+                            handPoint(hands, a, size.width, size.height, mir, passthrough),
+                            handPoint(hands, b, size.width, size.height, mir, passthrough),
                             strokeWidth = 2.dp.toPx()
                         )
                     }
                     for (i in 0 until 21) {
-                        drawCircle(
-                            Color(0xFF3B82F6),
-                            3.dp.toPx(),
-                            handPoint(hands, i, size.width, size.height, frontCam && !arOn, passthrough)
-                        )
+                        drawCircle(Color(0xFF3B82F6), 3.dp.toPx(), handPoint(hands, i, size.width, size.height, mir, passthrough))
                     }
                 }
                 handPtr?.let { p ->
                     drawCircle(Color.White.copy(alpha = if (handPinch) 0.5f else 0.2f), 16.dp.toPx(), p)
                     drawCircle(Color.White, 4.dp.toPx(), p)
+                }
+                if (!passthrough) {
+                    // Без Passthrough вместо скелета модели контроллеров на руках
+                    rig?.let { r ->
+                        var tr: TrackedHand? = null
+                        if (rv >= 0 && hands.present) {
+                            val p0 = handPoint(hands, 0, size.width, size.height, mir, false)
+                            val p9 = handPoint(hands, 9, size.width, size.height, mir, false)
+                            val dx = p9.x - p0.x
+                            val dy = p9.y - p0.y
+                            val len = kotlin.math.sqrt(dx * dx + dy * dy)
+                            tr = TrackedHand(
+                                right = if (mir) !hands.right else hands.right,
+                                cx = (p0.x + p9.x) / 2f,
+                                cy = (p0.y + p9.y) / 2f,
+                                size = (len * 3.2f).coerceIn(size.height * 0.15f, size.height * 0.6f),
+                                roll = kotlin.math.atan2(-dx, -dy)
+                            )
+                        }
+                        drawIntoCanvas { cv -> origin = r.draw(cv.nativeCanvas, size.width, size.height, ray, tr) }
+                    }
                 }
             } else {
                 rig?.let { r ->

@@ -27,6 +27,7 @@ import kotlin.math.sqrt
 internal class HandState {
     var rev by mutableIntStateOf(0)
     @Volatile var present = false
+    @Volatile var right = true
     @Volatile var frameW = 1
     @Volatile var frameH = 1
     val lm = FloatArray(42)
@@ -120,6 +121,9 @@ internal class HandTracker(ctx: Context, private val state: HandState) : ImageAn
                     state.lm[2 * i] = h[i].x()
                     state.lm[2 * i + 1] = h[i].y()
                 }
+                // MediaPipe считает, что кадр зеркальный, а мы подаём его как есть: метка инвертирована
+                val hd = res.handedness()
+                if (hd.isNotEmpty() && hd[0].isNotEmpty()) state.right = hd[0][0].categoryName() == "Left"
                 state.frameW = bmp.width
                 state.frameH = bmp.height
                 state.present = true
