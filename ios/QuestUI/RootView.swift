@@ -133,19 +133,10 @@ struct RootView: View {
                     .onChanged { model.dragChanged(.dock, $0.location) }
                     .onEnded { _ in model.dragEnded() }
             )
-
-            SpacePanel(
-                cam: model.cam, focal: model.focal, az: model.dockAz, el: model.dockEl + model.elOf(140),
-                size: CGSize(width: 340, height: 200), space: "quick", presence: model.quick ? 1 : 0
-            ) {
-                QuickSettingsView()
-            }
-            .zIndex(10_001)
-            .animation(.easeOut(duration: 0.2), value: model.quick)
         }
     }
 
-    // MARK: нижняя строка
+    // MARK: уведомление
 
     private var hud: some View {
         VStack {
@@ -159,32 +150,10 @@ struct RootView: View {
                     .background(Q.panel)
                     .clipShape(Capsule())
             }
-            HStack(spacing: 10) {
-                chip("scope", model.cam.gyroEnabled ? "Гироскоп: вкл" : "Гироскоп: выкл") { model.cam.toggleGyro() }
-                chip("hand.raised.fill", model.handsOn ? "Руки: вкл" : "Руки: выкл") { model.handsOn.toggle() }
-                chip("move.3d", model.sixDoF ? "6DoF: вкл" : "6DoF: выкл") { model.sixDoF.toggle() }
-                chip("scope", "Центрировать") { model.cam.recenter() }
-                chip("eye.fill", model.passthrough ? "Passthrough: вкл" : "Passthrough: выкл") { model.passthrough.toggle() }
-            }
-            .padding(.bottom, 14)
         }
+        .padding(.bottom, 14)
+        .allowsHitTesting(false)
         .zIndex(20_000)
-    }
-
-    private func chip(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 13))
-                Text(label).font(.system(size: 13))
-            }
-            .foregroundColor(Q.textPrimary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Q.panel)
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(Q.panelStroke, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: руки, контроллеры, луч

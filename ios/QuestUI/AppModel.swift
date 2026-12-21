@@ -45,7 +45,6 @@ final class AppModel: ObservableObject {
     @Published var toast: String?
     @Published var themeRev = 0
 
-    @Published var quick = false
     @Published var passthrough = false { didSet { updateAR() } }
     @Published var handsOn = false { didSet { updateAR() } }
     @Published var sixDoF = false { didSet { sixDoFChanged() } }
@@ -113,8 +112,33 @@ final class AppModel: ObservableObject {
         wins[w]?.z = topZ
     }
 
+    static let settingsTab = 2
+
+    /// Отслеживание головы: 0 = касание, 1 = 3DoF (гироскоп), 2 = 6DoF (ARKit).
+    var trackMode: Int { sixDoF ? 2 : (cam.gyroEnabled ? 1 : 0) }
+
+    func setTrack(_ m: Int) {
+        switch m {
+        case 0:
+            sixDoF = false
+            if cam.gyroEnabled { cam.toggleGyro() }
+        case 1:
+            sixDoF = false
+            if cam.gyroEnabled { cam.recenter() } else { cam.toggleGyro() }
+        default:
+            if !cam.gyroEnabled { cam.toggleGyro() }
+            sixDoF = true
+        }
+        objectWillChange.send()
+    }
+
+    var settingsOpen: Bool {
+        guard let s = wins[.library] else { return false }
+        return s.running && s.open && selectedTab == AppModel.settingsTab
+    }
+
     func launch(_ w: Win) {
-        if w == .settings { quick.toggle(); return }
+        if w == .settings { selectedTab = AppModel.settingsTab; launch(.library); return }
         guard var s = wins[w] else { return }
         if !s.open { place(&s) }
         s.running = true
@@ -125,7 +149,10 @@ final class AppModel: ObservableObject {
     }
 
     func toggle(_ w: Win) {
-        if w == .settings { quick.toggle(); return }
+        if w == .settings {
+            if settingsOpen { wins[.library]?.open = false; updateAR() } else { launch(.settings) }
+            return
+        }
         if wins[w]?.open == true {
             wins[w]?.open = false
             updateAR()
@@ -320,9 +347,6 @@ final class AppModel: ObservableObject {
         let dw = max(screen.width * 0.54, 640)
         list.append(HitPanel(space: "dock", az: dockAz, el: dockEl, size: CGSize(width: dw, height: 58), z: 10_000, drag: nil))
         list.append(HitPanel(space: "handle", az: dockAz, el: dockEl + elOf(-44), size: CGSize(width: 150, height: 28), z: 10_000, drag: .dock))
-        if quick {
-            list.append(HitPanel(space: "quick", az: dockAz, el: dockEl + elOf(140), size: CGSize(width: 340, height: 200), z: 10_001, drag: nil))
-        }
         return list.sorted { $0.z > $1.z }
     }
 

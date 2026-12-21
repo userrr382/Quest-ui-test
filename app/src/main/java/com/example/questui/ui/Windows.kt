@@ -30,7 +30,7 @@ internal enum class Win(
     val b: Color,
     val framed: Boolean = true,
 ) {
-    LIBRARY("Библиотека", Icons.Filled.VideoLibrary, Color(0xFF4F8CFF), Color(0xFF2B5FE0)),
+    LIBRARY("Главное меню", Icons.Filled.VideoLibrary, Color(0xFF4F8CFF), Color(0xFF2B5FE0)),
     CAMERA("Камера", Icons.Filled.PhotoCamera, Color(0xFFFF5D7A), Color(0xFFE02B57)),
     BROWSER("Браузер", Icons.Filled.Language, Color(0xFF2FD6C0), Color(0xFF0E9E94)),
     NOTES("Заметки", Icons.Filled.Description, Color(0xFFFFA24A), Color(0xFFF2711C)),

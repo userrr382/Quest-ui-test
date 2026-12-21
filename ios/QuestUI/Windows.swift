@@ -8,7 +8,7 @@ enum Win: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .library: return "Библиотека"
+        case .library: return "Главное меню"
         case .camera: return "Камера"
         case .browser: return "Браузер"
         case .notes: return "Заметки"

@@ -134,7 +134,6 @@ fun QuestHome() {
     val owner = LocalLifecycleOwner.current
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    var quick by remember { mutableStateOf(false) }
     var passthrough by remember { mutableStateOf(false) }
     var frontCam by remember { mutableStateOf(false) }
     var ray by remember { mutableStateOf<Offset?>(null) }
@@ -377,12 +376,36 @@ fun QuestHome() {
         }
     }
 
+    // Отслеживание головы: 0 = касание, 1 = 3DoF (гироскоп), 2 = 6DoF (ARCore)
+    val trackMode = if (arOn) 2 else if (cam.gyroEnabled) 1 else 0
+    fun setTrack(m: Int) {
+        when (m) {
+            0 -> { arOn = false; if (cam.gyroEnabled) cam.toggleGyro() }
+            1 -> { arOn = false; if (cam.gyroEnabled) cam.recenter() else cam.toggleGyro() }
+            else -> {
+                if (!cam.gyroEnabled) cam.toggleGyro()
+                frontCam = false
+                arOn = true
+                requestCam()
+            }
+        }
+    }
+    fun toggleHands() {
+        handsOn = !handsOn
+        if (handsOn) {
+            if (!passthrough) frontCam = true
+            requestCam()
+        }
+    }
+    fun togglePassthrough() {
+        passthrough = !passthrough
+        if (passthrough) requestCam()
+    }
+
     fun front(s: WinState) {
         topZ += 1f
         s.z = topZ
     }
-
-    val qsP by animateFloatAsState(if (quick) 1f else 0f, label = "quickPresence")
 
     BoxWithConstraints(
         Modifier
@@ -467,7 +490,7 @@ fun QuestHome() {
         }
 
         fun launch(w: Win) {
-            if (w == Win.SETTINGS) { quick = !quick; return }
+            if (w == Win.SETTINGS) { selectedTab = 3; launch(Win.LIBRARY); return }
             val s = wins.getValue(w)
             if (!s.open) place(s)
             s.running = true
@@ -477,7 +500,11 @@ fun QuestHome() {
         }
 
         fun toggle(w: Win) {
-            if (w == Win.SETTINGS) { quick = !quick; return }
+            if (w == Win.SETTINGS) {
+                val lib = wins.getValue(Win.LIBRARY)
+                if (lib.open && selectedTab == 3) lib.open = false else launch(w)
+                return
+            }
             val s = wins.getValue(w)
             if (s.open) s.open = false else launch(w)
         }
@@ -564,7 +591,16 @@ fun QuestHome() {
                         Win.LIBRARY -> LibraryWindow(
                             selectedTab, { selectedTab = it }, devApps,
                             { launch(it) }, { openDevice(it) }
-                        )
+                        ) {
+                            SettingsPage(
+                                track = trackMode,
+                                onTrack = { setTrack(it) },
+                                handsOn = handsOn,
+                                onHands = { toggleHands() },
+                                passthrough = passthrough,
+                                onPassthrough = { togglePassthrough() }
+                            )
+                        }
                         Win.CAMERA -> CameraApp(
                             controller = camCtl,
                             granted = camGranted,
@@ -574,10 +610,7 @@ fun QuestHome() {
                             onRequest = { requestCam() },
                             onShot = { takePhoto() },
                             onFlip = { frontCam = !frontCam },
-                            onPassthrough = {
-                                passthrough = !passthrough
-                                if (passthrough) requestCam()
-                            }
+                            onPassthrough = { togglePassthrough() }
                         )
                         Win.BROWSER -> BrowserApp()
                         Win.NOTES -> NotesApp()
@@ -618,10 +651,10 @@ fun QuestHome() {
             Modifier.zIndex(10_000f).size(maxOf(mainW, 640.dp), 58.dp)
         ) {
             QuestDock(
-                running = wins.filter { it.value.running }.keys + (if (quick) setOf(Win.SETTINGS) else emptySet()),
+                running = wins.filter { it.value.running }.keys,
                 onApp = { toggle(it) },
                 onProfile = { Q.dark = !Q.dark },
-                onStatus = { quick = !quick },
+                onStatus = { toggle(Win.SETTINGS) },
                 onAllApps = { selectedTab = 2; launch(Win.LIBRARY) }
             )
         }
@@ -632,74 +665,6 @@ fun QuestHome() {
                 .size(150.dp, 28.dp)
                 .dragHandle(dock, { startDrag(dock) }, { dragTarget = null })
         ) { Handle() }
-
-        // Быстрые настройки над доком
-        SpacePanel(
-            cam, fPx, dock.az, dock.el + elOf(140.dp),
-            Modifier.zIndex(10_001f).size(340.dp, 200.dp), { qsP }
-        ) {
-            QuickSettings(
-                onClose = { quick = false },
-                passthrough = passthrough,
-                onPassthrough = {
-                    passthrough = !passthrough
-                    if (passthrough) requestCam()
-                }
-            )
-        }
-
-        // Нижняя строка: гироскоп, центрирование, passthrough
-        Row(
-            Modifier
-                .zIndex(20_000f)
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            HudChip(
-                onClick = { cam.toggleGyro() },
-                label = if (cam.gyroEnabled) "Гироскоп: вкл" else "Гироскоп: выкл"
-            ) {
-                Icon(Icons.Filled.ScreenRotation, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
-            }
-            HudChip(
-                onClick = {
-                    handsOn = !handsOn
-                    if (handsOn) {
-                        if (!passthrough) frontCam = true
-                        requestCam()
-                    }
-                },
-                label = if (handsOn) "Руки: вкл" else "Руки: выкл"
-            ) {
-                Icon(Icons.Filled.PanTool, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
-            }
-            HudChip(
-                onClick = {
-                    arOn = !arOn
-                    if (arOn) {
-                        frontCam = false
-                        requestCam()
-                    }
-                },
-                label = if (arOn) "6DoF: вкл" else "6DoF: выкл"
-            ) {
-                Icon(Icons.Filled.Explore, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
-            }
-            HudChip(onClick = { cam.recenter() }, label = "Центрировать") {
-                Icon(Icons.Filled.CenterFocusStrong, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
-            }
-            HudChip(
-                onClick = {
-                    passthrough = !passthrough
-                    if (passthrough) requestCam()
-                },
-                label = if (passthrough) "Passthrough: вкл" else "Passthrough: выкл"
-            ) {
-                Icon(Icons.Filled.Visibility, null, tint = Q.TextPrimary, modifier = Modifier.size(18.dp))
-            }
-        }
 
         // Руки или контроллеры, курсор и луч поверх всего
         Canvas(Modifier.zIndex(30_000f).fillMaxSize()) {
@@ -814,23 +779,6 @@ private fun BoxScope.WindowFrame(
             onMinimize = onMinimize,
             onClose = onClose
         )
-    }
-}
-
-@Composable
-private fun HudChip(onClick: () -> Unit, label: String, icon: @Composable () -> Unit) {
-    Row(
-        Modifier
-            .clip(CircleShape)
-            .background(Q.Panel)
-            .border(1.dp, Q.PanelStroke, CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        icon()
-        Text(label, color = Q.TextPrimary, fontSize = 13.sp)
     }
 }
 

@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -266,7 +268,7 @@ private fun BarButton(icon: ImageVector, onClick: () -> Unit) {
 
 // ───────────────────────────── библиотека ─────────────────────────────
 
-internal val tabs = listOf("Всё", "Встроенные", "Устройство")
+internal val tabs = listOf("Всё", "Встроенные", "Устройство", "Настройки")
 internal val builtInApps = listOf(Win.CAMERA, Win.BROWSER, Win.NOTES, Win.CALC, Win.CHAT, Win.FRIENDS)
 
 private sealed interface LibItem { val key: String }
@@ -280,6 +282,7 @@ internal fun LibraryWindow(
     devApps: List<DeviceApp>?,
     onBuiltIn: (Win) -> Unit,
     onDevice: (DeviceApp) -> Unit,
+    settings: @Composable () -> Unit,
 ) {
     val libItems = remember(selectedTab, devApps) {
         val b = builtInApps.map { BuiltItem(it) }
@@ -330,6 +333,10 @@ internal fun LibraryWindow(
                 ) {
                     Icon(Icons.Filled.Search, null, tint = Q.TextPrimary, modifier = Modifier.size(19.dp))
                 }
+            }
+            if (selectedTab == 3) {
+                settings()
+                return@Column
             }
             if (selectedTab != 1 && devApps == null) {
                 Text("Загрузка приложений…", color = Q.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(start = 26.dp, bottom = 8.dp))
@@ -499,42 +506,75 @@ internal fun FriendsPanel() {
     }
 }
 
-// ───────────────────────────── быстрые настройки ─────────────────────────────
+// ───────────────────────────── настройки главного меню ─────────────────────────────
 
+/** Режим отслеживания головы: 0 = касание, 1 = 3DoF (гироскоп), 2 = 6DoF (ARCore). */
 @Composable
-internal fun QuickSettings(onClose: () -> Unit, passthrough: Boolean, onPassthrough: () -> Unit) {
+internal fun SettingsPage(
+    track: Int,
+    onTrack: (Int) -> Unit,
+    handsOn: Boolean,
+    onHands: () -> Unit,
+    passthrough: Boolean,
+    onPassthrough: () -> Unit,
+) {
     var wifi by remember { mutableStateOf(true) }
     var bt by remember { mutableStateOf(true) }
     var dnd by remember { mutableStateOf(false) }
     var bright by remember { mutableFloatStateOf(0.7f) }
     var vol by remember { mutableFloatStateOf(0.5f) }
+    val hint = when (track) {
+        1 -> "3DoF: поворот головы по гироскопу, положение не меняется"
+        2 -> "6DoF: поворот и перемещение головы через ARCore"
+        else -> "Осмотр пальцем, без датчиков"
+    }
 
     Column(
         Modifier
             .fillMaxSize()
-            .clip(Round32)
-            .background(Q.Panel)
-            .border(1.dp, Q.PanelStroke, Round32)
-            .padding(18.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(start = 26.dp, end = 26.dp, bottom = 22.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Быстрые настройки", color = Q.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f)
-            )
-            Box(
-                Modifier.size(28.dp).clip(CircleShape).background(Q.Pill).clickable(onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.Close, null, tint = Q.TextPrimary, modifier = Modifier.size(15.dp))
+        Text("Отслеживание головы", color = Q.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            Modifier.fillMaxWidth().clip(CircleShape).background(Q.Pill).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf("Касание", "3DoF", "6DoF").forEachIndexed { i, t ->
+                val sel = i == track
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(if (sel) Q.PillSelected else Color.Transparent)
+                        .clickable { onTrack(i) }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        t,
+                        color = if (sel) Q.OnSelected else Q.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
+        Text(hint, color = Q.TextSecondary, fontSize = 11.sp)
+
+        Text("Режимы", color = Q.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Tile(Icons.Filled.PanTool, "Руки", handsOn, Modifier.weight(1f)) { onHands() }
+            Tile(Icons.Filled.Visibility, "Passthrough", passthrough, Modifier.weight(1f)) { onPassthrough() }
+            Tile(Icons.Filled.WbSunny, "Тёмная тема", Q.dark, Modifier.weight(1f)) { Q.dark = !Q.dark }
+        }
+
+        Text("Быстрые настройки", color = Q.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Tile(Icons.Filled.Wifi, "Wi-Fi", wifi, Modifier.weight(1f)) { wifi = !wifi }
             Tile(Icons.Filled.Bluetooth, "Bluetooth", bt, Modifier.weight(1f)) { bt = !bt }
             Tile(Icons.Filled.DoNotDisturbOn, "Не беспокоить", dnd, Modifier.weight(1f)) { dnd = !dnd }
-            Tile(Icons.Filled.Visibility, "Passthrough", passthrough, Modifier.weight(1f)) { onPassthrough() }
         }
         SliderRow(Icons.Filled.WbSunny, bright) { bright = it }
         SliderRow(Icons.Filled.VolumeUp, vol) { vol = it }

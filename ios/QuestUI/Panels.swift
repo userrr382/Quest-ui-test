@@ -61,7 +61,7 @@ struct DockView: View {
                     .background(Q.pill)
                     .clipShape(Circle())
             }
-            TapButton("status", action: { model.quick.toggle() }) {
+            TapButton("status", action: { model.toggle(.settings) }) {
                 HStack(spacing: 6) {
                     Text(Date(), style: .time)
                         .font(.system(size: 12, weight: .medium))
@@ -81,7 +81,7 @@ struct DockView: View {
     }
 
     private func dockIcon(_ w: Win) -> some View {
-        let running = (model.wins[w]?.running ?? false) || (w == .settings && model.quick)
+        let running = (model.wins[w]?.running ?? false) || (w == .settings && model.settingsOpen)
         return TapButton("dock-\(w.rawValue)", action: { model.toggle(w) }) {
             VStack(spacing: 3) {
                 Image(systemName: w.symbol)
@@ -112,7 +112,7 @@ struct HandleView: View {
 
 struct LibraryView: View {
     @EnvironmentObject var model: AppModel
-    private let tabs = ["Всё", "Встроенные"]
+    private let tabs = ["Всё", "Встроенные", "Настройки"]
     private let apps: [Win] = [.camera, .browser, .notes, .calc, .chat, .friends]
 
     var body: some View {
@@ -142,6 +142,9 @@ struct LibraryView: View {
             .padding(.top, 20)
             .padding(.bottom, 14)
 
+            if model.selectedTab == AppModel.settingsTab {
+                SettingsPage(cam: model.cam)
+            } else {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 16)], spacing: 16) {
                     ForEach(apps) { w in
@@ -170,66 +173,99 @@ struct LibraryView: View {
                 .padding(.horizontal, 26)
                 .padding(.bottom, 26)
             }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .panelBackground(32)
     }
 }
 
-// MARK: быстрые настройки
+// MARK: настройки главного меню
 
-struct QuickSettingsView: View {
+struct SettingsPage: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject var cam: SpatialCamera
     @State private var wifi = true
     @State private var bt = true
     @State private var dnd = false
     @State private var bright = Double(UIScreen.main.brightness)
+    private let modes = ["Касание", "3DoF", "6DoF"]
+
+    private var hint: String {
+        switch model.trackMode {
+        case 1: return "3DoF: поворот головы по гироскопу, положение не меняется"
+        case 2: return "6DoF: поворот и перемещение головы через ARKit"
+        default: return "Осмотр пальцем, без датчиков"
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Быстрые настройки")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(Q.textPrimary)
-                Spacer()
-                TapButton("qs-close", action: { model.quick = false }) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(Q.textPrimary)
-                        .frame(width: 26, height: 26)
-                        .background(Q.pill)
-                        .clipShape(Circle())
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                header("Отслеживание головы")
+                HStack(spacing: 4) {
+                    ForEach(0..<modes.count, id: \.self) { i in
+                        let sel = model.trackMode == i
+                        TapButton("track\(i)", action: { model.setTrack(i) }) {
+                            Text(modes[i])
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(sel ? Q.onSelected : Q.textPrimary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(sel ? Q.pillSelected : Color.clear)
+                                .clipShape(Capsule())
+                        }
+                    }
+                }
+                .padding(4)
+                .background(Q.pill)
+                .clipShape(Capsule())
+                Text(hint)
+                    .font(.system(size: 11))
+                    .foregroundColor(Q.textSecondary)
+
+                header("Режимы")
+                HStack(spacing: 10) {
+                    tile("hand.raised.fill", "Руки", model.handsOn) { model.handsOn.toggle() }
+                    tile("eye.fill", "Passthrough", model.passthrough) { model.passthrough.toggle() }
+                    tile("sun.max.fill", "Тёмная тема", Q.dark) { model.toggleTheme() }
+                }
+
+                header("Быстрые настройки")
+                HStack(spacing: 10) {
+                    tile("wifi", "Wi-Fi", wifi) { wifi.toggle() }
+                    tile("bluetooth", "Bluetooth", bt) { bt.toggle() }
+                    tile("moon.fill", "Не беспокоить", dnd) { dnd.toggle() }
+                }
+                HStack(spacing: 10) {
+                    Image(systemName: "sun.max.fill").foregroundColor(Q.textPrimary)
+                    Slider(value: $bright, in: 0.05...1)
+                        .onChange(of: bright) { UIScreen.main.brightness = CGFloat($0) }
                 }
             }
-            HStack(spacing: 8) {
-                tile("wifi", "Wi-Fi", wifi) { wifi.toggle() }
-                tile("bluetooth", "Bluetooth", bt) { bt.toggle() }
-                tile("moon.fill", "Не беспокоить", dnd) { dnd.toggle() }
-                tile("eye.fill", "Passthrough", model.passthrough) { model.passthrough.toggle() }
-            }
-            HStack(spacing: 10) {
-                Image(systemName: "sun.max.fill").foregroundColor(Q.textPrimary)
-                Slider(value: $bright, in: 0.05...1)
-                    .onChange(of: bright) { UIScreen.main.brightness = CGFloat($0) }
-            }
+            .padding(.horizontal, 26)
+            .padding(.bottom, 22)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .panelBackground(28)
+    }
+
+    private func header(_ t: String) -> some View {
+        Text(t)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundColor(Q.textPrimary)
     }
 
     private func tile(_ symbol: String, _ label: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
-        TapButton("qs-\(label)", action: action) {
+        TapButton("set-\(label)", action: action) {
             VStack(spacing: 6) {
                 Image(systemName: symbol).font(.system(size: 16))
                 Text(label)
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
             .foregroundColor(on ? Q.onSelected : Q.textPrimary)
             .frame(maxWidth: .infinity)
-            .frame(height: 62)
+            .frame(height: 58)
             .background(on ? Q.pillSelected : Q.pill)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
