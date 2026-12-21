@@ -82,6 +82,9 @@ internal object CardboardInput {
     var screenW = 0f
     var screenH = 0f
     var density = 1f
+    /** Обычный режим: касание в любой из двух копий работает как на обычном экране */
+    @Volatile var direct = true
+    private var dx = 0f
     var onTrigger: ((Boolean) -> Unit)? = null
     var onGear: (() -> Unit)? = null
     var onBack: (() -> Unit)? = null
@@ -90,6 +93,12 @@ internal object CardboardInput {
     /** true: событие поглощено. */
     fun handle(ev: MotionEvent): Boolean {
         if (!active || injecting) return false
+        if (direct) {
+            // Правая копия смещена на половину ширины. Сдвиг выбираем при касании и держим до отпускания
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) dx = if (ev.x >= screenW / 2f) screenW / 2f else 0f
+            if (dx != 0f) ev.offsetLocation(-dx, 0f)
+            return false
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val r = 72f * density
@@ -131,6 +140,7 @@ internal fun Modifier.cardboard(on: Boolean, profile: CbParams, lens: Boolean): 
             CardboardInput.screenW = w2
             CardboardInput.screenH = h
             CardboardInput.density = density
+            CardboardInput.direct = !lens
             val g = cbGeom(profile, xdpi, w2, h)
             val fpx = min(hw / g.texW, h / g.texH)
             drawRect(Color.Black, size = Size(w2, h))
@@ -160,6 +170,7 @@ internal fun Modifier.cardboard(on: Boolean, profile: CbParams, lens: Boolean): 
             val dim = Color.White.copy(alpha = 0.55f)
             val dn = density
             drawLine(Color.White.copy(alpha = 0.25f), Offset(hw, 0f), Offset(hw, h), strokeWidth = dn)
+            if (!lens) return@drawWithContent
             val gc = Offset(hw, h - 30f * dn)
             drawCircle(dim, 8f * dn, gc, style = Stroke(2f * dn))
             for (i in 0 until 8) {

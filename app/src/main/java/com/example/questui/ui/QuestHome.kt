@@ -852,7 +852,7 @@ fun QuestHome() {
                     drawIntoCanvas { cv -> origin = r.draw(cv.nativeCanvas, size.width, size.height, ray) }
                 }
             }
-            if (cardboardOn) {
+            if (cardboardOn && cbLens) {
                 // Прицел в центре обзора: кнопка шлема кликает сюда
                 val ctr = Offset(size.width / 2f, size.height / 2f)
                 val rr = (if (cbTrig) 9.dp else 13.dp).toPx()
