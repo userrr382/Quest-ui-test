@@ -136,6 +136,8 @@ fun QuestHome() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var passthrough by remember { mutableStateOf(false) }
     var cardboardOn by remember { mutableStateOf(false) }
+    var cbProfile by remember { mutableIntStateOf(0) }
+    var cbTrig by remember { mutableStateOf(false) }
     var frontCam by remember { mutableStateOf(false) }
     var ray by remember { mutableStateOf<Offset?>(null) }
     var topZ by remember { mutableFloatStateOf(1f) }
@@ -245,7 +247,8 @@ fun QuestHome() {
                 downTime, now, action, 1, arrayOf(pp), arrayOf(pc),
                 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
             )
-            a.dispatchTouchEvent(ev)
+            CardboardInput.injecting = true
+            try { a.dispatchTouchEvent(ev) } finally { CardboardInput.injecting = false }
             ev.recycle()
         }
         try {
@@ -404,6 +407,50 @@ fun QuestHome() {
         if (passthrough) requestCam()
     }
 
+    // Cardboard: масштаб вида считается по линзам, кнопка шлема кликает по центру обзора
+    val focalK = if (cardboardOn && rootSize.width > 0) {
+        cardboardFocal(cbProfiles[cbProfile], physicalDpi(ctx), rootSize.width.toFloat(), rootSize.height.toFloat()) / rootSize.width
+    } else 0.62f
+    DisposableEffect(cardboardOn) {
+        CardboardInput.active = cardboardOn
+        CardboardInput.onTrigger = { d -> cbTrig = d }
+        CardboardInput.onGear = { cbProfile = (cbProfile + 1) % cbProfiles.size }
+        CardboardInput.onBack = { cardboardOn = false }
+        onDispose {
+            CardboardInput.active = false
+            CardboardInput.onTrigger = null
+            CardboardInput.onGear = null
+            CardboardInput.onBack = null
+            cbTrig = false
+        }
+    }
+    LaunchedEffect(cardboardOn, cbTrig) {
+        if (!cardboardOn || !cbTrig) return@LaunchedEffect
+        val act = ctx.findActivity() ?: return@LaunchedEffect
+        val c = Offset(rootSize.width / 2f, rootSize.height / 2f)
+        val downTime = SystemClock.uptimeMillis()
+        fun send(action: Int) {
+            val pp = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
+            val pc = MotionEvent.PointerCoords().apply { x = c.x; y = c.y; pressure = 1f; size = 1f }
+            val ev = MotionEvent.obtain(
+                downTime, SystemClock.uptimeMillis(), action, 1, arrayOf(pp), arrayOf(pc),
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
+            )
+            CardboardInput.injecting = true
+            try { act.dispatchTouchEvent(ev) } finally { CardboardInput.injecting = false }
+            ev.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN)
+        try {
+            while (true) {
+                androidx.compose.runtime.withFrameNanos { }
+                send(MotionEvent.ACTION_MOVE)
+            }
+        } finally {
+            send(MotionEvent.ACTION_UP)
+        }
+    }
+
     fun front(s: WinState) {
         topZ += 1f
         s.z = topZ
@@ -412,7 +459,7 @@ fun QuestHome() {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .cardboard(cardboardOn)
+            .cardboard(cardboardOn, cbProfiles[cbProfile])
             .onSizeChanged { rootSize = it }
             .background(Brush.verticalGradient(listOf(Q.BgTop, Q.BgBottom)))
             // Луч-«указка» от низа экрана к пальцу. Заодно двигает окно, которое тащат
@@ -429,7 +476,7 @@ fun QuestHome() {
                             cam.unproject(
                                 pos.x - size.width / 2f - grab.x,
                                 pos.y - size.height / 2f - grab.y,
-                                size.width * 0.62f,
+                                size.width * focalK,
                                 aim
                             )
                             t.az = wrapPi(aim[0])
@@ -448,7 +495,7 @@ fun QuestHome() {
                 }
             }
             .drawBehind {
-                val f = size.width * 0.62f
+                val f = size.width * focalK
                 starField.forEach { (az, el, s) ->
                     if (cam.project(az, el, f, starTmp, true)) {
                         val x = size.width / 2 + starTmp[0]
@@ -464,7 +511,7 @@ fun QuestHome() {
                 }
             }
     ) {
-        val fPx = constraints.maxWidth * 0.62f
+        val fPx = constraints.maxWidth * focalK
         fun elOf(offsetUp: Dp): Float = atan(with(dens) { offsetUp.toPx() } / fPx)
 
         val mainW = maxWidth * 0.54f
@@ -607,6 +654,8 @@ fun QuestHome() {
                                 passthrough = passthrough,
                                 onPassthrough = { togglePassthrough() },
                                 cardboard = cardboardOn,
+                                cbProfile = cbProfile,
+                                onCbProfile = { cbProfile = it },
                                 onCardboard = {
                                     cardboardOn = !cardboardOn
                                     // В шлеме нужен поворот головы
@@ -731,6 +780,13 @@ fun QuestHome() {
                 rig?.let { r ->
                     drawIntoCanvas { cv -> origin = r.draw(cv.nativeCanvas, size.width, size.height, ray) }
                 }
+            }
+            if (cardboardOn) {
+                // Прицел в центре обзора: кнопка шлема кликает сюда
+                val ctr = Offset(size.width / 2f, size.height / 2f)
+                val rr = (if (cbTrig) 9.dp else 13.dp).toPx()
+                drawCircle(Color.White.copy(alpha = 0.9f), rr, ctr, style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+                drawCircle(Color.White, 2.5.dp.toPx(), ctr)
             }
             ray?.let { p ->
                 drawLine(Color.White.copy(alpha = 0.55f), origin, p, strokeWidth = 1.5.dp.toPx())

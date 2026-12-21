@@ -1,16 +1,22 @@
 package com.example.questui
 
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.example.questui.ui.CardboardInput
 import com.example.questui.ui.QuestHome
 import com.example.questui.ui.QuestTheme
 
 class MainActivity : ComponentActivity() {
+    // В режиме Cardboard любое касание экрана это кнопка шлема
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
+        if (CardboardInput.handle(ev)) true else super.dispatchTouchEvent(ev)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
