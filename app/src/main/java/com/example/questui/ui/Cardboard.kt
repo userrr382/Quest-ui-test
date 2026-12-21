@@ -110,7 +110,7 @@ internal object CardboardInput {
  * Центры линз, их расстояние и искажение берутся из профиля шлема и реальных размеров экрана.
  * С Android 13 искажение считает шейдер, ниже просто делится экран.
  */
-internal fun Modifier.cardboard(on: Boolean, profile: CbParams): Modifier = if (!on) this else composed {
+internal fun Modifier.cardboard(on: Boolean, profile: CbParams, lens: Boolean): Modifier = if (!on) this else composed {
     val ctx = LocalContext.current
     val content = rememberGraphicsLayer()
     val eyes = rememberGraphicsLayer()
@@ -134,7 +134,7 @@ internal fun Modifier.cardboard(on: Boolean, profile: CbParams): Modifier = if (
             val g = cbGeom(profile, xdpi, w2, h)
             val fpx = min(hw / g.texW, h / g.texH)
             drawRect(Color.Black, size = Size(w2, h))
-            if (Build.VERSION.SDK_INT >= 33 && shader != null) {
+            if (lens && Build.VERSION.SDK_INT >= 33 && shader != null) {
                 shader.setFloatUniform("res", w2, h)
                 shader.setFloatUniform("lensL", g.lensLx, g.lensY)
                 shader.setFloatUniform("lensR", g.lensRx, g.lensY)
@@ -152,10 +152,9 @@ internal fun Modifier.cardboard(on: Boolean, profile: CbParams): Modifier = if (
                 eyes.topLeft = IntOffset(0, 0)
                 drawLayer(eyes)
             } else {
-                // Без шейдера: два глаза с параллаксом, без искажения
-                val par = fpx * profile.ipd / 2f / UI_DISTANCE
-                translate(left = par) { drawLayer(content) }
-                translate(left = hw - par) { drawLayer(content) }
+                // Просто два одинаковых экрана рядом
+                drawLayer(content)
+                translate(left = hw) { drawLayer(content) }
             }
             // Как в Cardboard: разделитель, шестерёнка снизу, стрелка выхода слева сверху
             val dim = Color.White.copy(alpha = 0.55f)

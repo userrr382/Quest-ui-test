@@ -139,6 +139,7 @@ fun QuestHome() {
     var cardboardOn by remember { mutableStateOf(false) }
     var cbParams by remember { mutableStateOf(loadCbParams(ctx)) }
     var scanning by remember { mutableStateOf(false) }
+    var cbLens by remember { mutableStateOf(false) }
     var cbTrig by remember { mutableStateOf(false) }
     var frontCam by remember { mutableStateOf(false) }
     var ray by remember { mutableStateOf<Offset?>(null) }
@@ -431,7 +432,7 @@ fun QuestHome() {
     }
 
     // Cardboard: масштаб вида считается по линзам, кнопка шлема кликает по центру обзора
-    val focalK = if (cardboardOn && rootSize.width > 0) {
+    val focalK = if (cardboardOn && cbLens && rootSize.width > 0) {
         cardboardFocal(cbParams, physicalDpi(ctx), rootSize.width.toFloat(), rootSize.height.toFloat()) / rootSize.width
     } else 0.62f
     fun startScan() {
@@ -489,7 +490,7 @@ fun QuestHome() {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .cardboard(cardboardOn, cbParams)
+            .cardboard(cardboardOn, cbParams, cbLens)
             .onSizeChanged { rootSize = it }
             .background(Brush.verticalGradient(listOf(Q.BgTop, Q.BgBottom)))
             // Луч-«указка» от низа экрана к пальцу. Заодно двигает окно, которое тащат
@@ -718,6 +719,8 @@ fun QuestHome() {
                                 passthrough = passthrough,
                                 onPassthrough = { togglePassthrough() },
                                 cardboard = cardboardOn,
+                                lens = cbLens,
+                                onLens = { cbLens = !cbLens },
                                 viewerName = cbParams.name,
                                 onScan = { startScan() },
                                 onResetViewer = {

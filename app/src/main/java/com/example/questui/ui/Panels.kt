@@ -519,6 +519,8 @@ internal fun SettingsPage(
     onPassthrough: () -> Unit,
     cardboard: Boolean,
     onCardboard: () -> Unit,
+    lens: Boolean,
+    onLens: () -> Unit,
     viewerName: String,
     onScan: () -> Unit,
     onResetViewer: () -> Unit,
@@ -576,6 +578,22 @@ internal fun SettingsPage(
             Tile(Icons.Filled.WbSunny, "Тёмная тема", Q.dark, Modifier.weight(1f)) { Q.dark = !Q.dark }
         }
 
+        if (cardboard) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(if (lens) Q.PillSelected else Q.Pill)
+                    .clickable { onLens() }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    if (lens) "Коррекция линз: включена" else "Коррекция линз: выключена",
+                    color = if (lens) Q.OnSelected else Q.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium
+                )
+            }
+        }
         Text("Шлем Cardboard: $viewerName", color = Q.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf("Сканировать QR" to onScan, "Cardboard v1" to onResetViewer).forEach { (t, act) ->
