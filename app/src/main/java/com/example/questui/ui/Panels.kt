@@ -517,6 +517,8 @@ internal fun SettingsPage(
     onHands: () -> Unit,
     passthrough: Boolean,
     onPassthrough: () -> Unit,
+    cardboard: Boolean,
+    onCardboard: () -> Unit,
 ) {
     var wifi by remember { mutableStateOf(true) }
     var bt by remember { mutableStateOf(true) }
@@ -567,6 +569,7 @@ internal fun SettingsPage(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Tile(Icons.Filled.PanTool, "Руки", handsOn, Modifier.weight(1f)) { onHands() }
             Tile(Icons.Filled.Visibility, "Passthrough", passthrough, Modifier.weight(1f)) { onPassthrough() }
+            Tile(Icons.Filled.Explore, "Cardboard", cardboard, Modifier.weight(1f)) { onCardboard() }
             Tile(Icons.Filled.WbSunny, "Тёмная тема", Q.dark, Modifier.weight(1f)) { Q.dark = !Q.dark }
         }
 

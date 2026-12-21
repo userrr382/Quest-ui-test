@@ -135,6 +135,7 @@ fun QuestHome() {
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var passthrough by remember { mutableStateOf(false) }
+    var cardboardOn by remember { mutableStateOf(false) }
     var frontCam by remember { mutableStateOf(false) }
     var ray by remember { mutableStateOf<Offset?>(null) }
     var topZ by remember { mutableFloatStateOf(1f) }
@@ -411,6 +412,7 @@ fun QuestHome() {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
+            .cardboard(cardboardOn)
             .onSizeChanged { rootSize = it }
             .background(Brush.verticalGradient(listOf(Q.BgTop, Q.BgBottom)))
             // Луч-«указка» от низа экрана к пальцу. Заодно двигает окно, которое тащат
@@ -603,7 +605,13 @@ fun QuestHome() {
                                 handsOn = handsOn,
                                 onHands = { toggleHands() },
                                 passthrough = passthrough,
-                                onPassthrough = { togglePassthrough() }
+                                onPassthrough = { togglePassthrough() },
+                                cardboard = cardboardOn,
+                                onCardboard = {
+                                    cardboardOn = !cardboardOn
+                                    // В шлеме нужен поворот головы
+                                    if (cardboardOn && trackMode == 0) setTrack(1)
+                                }
                             )
                         }
                         Win.CAMERA -> CameraApp(
