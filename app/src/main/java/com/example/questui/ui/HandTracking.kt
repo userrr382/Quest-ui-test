@@ -31,6 +31,58 @@ internal class HandState {
     @Volatile var frameW = 1
     @Volatile var frameH = 1
     val lm = FloatArray(42)
+    /** Глубина точек (как у MediaPipe: меньше = ближе к камере, в масштабе ширины кадра). */
+    val lz = FloatArray(21)
+    private val sm = FloatArray(9)
+    private var smOk = false
+
+    /**
+     * Поворот кисти в 3D: столбцы матрицы (по строкам, out[0..8]) это оси X (поперёк ладони),
+     * Y (вдоль пальцев), Z (на зрителя) в системе экрана «вправо, вверх, к зрителю».
+     * out[9] = длина ладони в пикселях кадра. Углы сглаживаются между вызовами.
+     */
+    fun palmBasis(out: FloatArray, mirror: Boolean): Boolean {
+        if (!present) { smOk = false; return false }
+        val fw = frameW.toFloat()
+        val fh = frameH.toFloat()
+        fun px(i: Int) = (if (mirror) 1f - lm[2 * i] else lm[2 * i]) * fw
+        fun py(i: Int) = -lm[2 * i + 1] * fh
+        fun pz(i: Int) = -lz[i] * fw
+        var ux = px(9) - px(0); var uy = py(9) - py(0); var uz = pz(9) - pz(0)
+        val len = sqrt(ux * ux + uy * uy + uz * uz)
+        if (len < 1f) return false
+        ux /= len; uy /= len; uz /= len
+        var sx = px(5) - px(17); var sy = py(5) - py(17); var sz = pz(5) - pz(17)
+        // Сторона выбирается так, чтобы при поднятых пальцах ось X смотрела вправо
+        if (sx * uy - sy * ux < 0f) { sx = -sx; sy = -sy; sz = -sz }
+        val d = sx * ux + sy * uy + sz * uz
+        sx -= d * ux; sy -= d * uy; sz -= d * uz
+        val sl = sqrt(sx * sx + sy * sy + sz * sz)
+        if (sl < 1e-3f) return false
+        sx /= sl; sy /= sl; sz /= sl
+        val zx = sy * uz - sz * uy
+        val zy = sz * ux - sx * uz
+        val zz = sx * uy - sy * ux
+        val nw = floatArrayOf(sx, ux, zx, sy, uy, zy, sz, uz, zz)
+        if (!smOk) { nw.copyInto(sm); smOk = true } else for (i in 0 until 9) sm[i] += (nw[i] - sm[i]) * 0.4f
+        // Снова делаем оси ортогональными после сглаживания
+        var yx = sm[1]; var yy = sm[4]; var yz = sm[7]
+        val yl = sqrt(yx * yx + yy * yy + yz * yz).coerceAtLeast(1e-4f)
+        yx /= yl; yy /= yl; yz /= yl
+        var xx = sm[0]; var xy = sm[3]; var xz = sm[6]
+        val dd = xx * yx + xy * yy + xz * yz
+        xx -= dd * yx; xy -= dd * yy; xz -= dd * yz
+        val xl = sqrt(xx * xx + xy * xy + xz * xz).coerceAtLeast(1e-4f)
+        xx /= xl; xy /= xl; xz /= xl
+        val cx = xy * yz - xz * yy
+        val cy = xz * yx - xx * yz
+        val cz = xx * yy - xy * yx
+        out[0] = xx; out[1] = yx; out[2] = cx
+        out[3] = xy; out[4] = yy; out[5] = cy
+        out[6] = xz; out[7] = yz; out[8] = cz
+        out[9] = len
+        return true
+    }
 
     /** Расстояние между кончиками большого и указательного пальцев, делённое на размер ладони. */
     fun pinchRatio(): Float {
@@ -120,6 +172,7 @@ internal class HandTracker(ctx: Context, private val state: HandState) : ImageAn
                 for (i in 0 until 21) {
                     state.lm[2 * i] = h[i].x()
                     state.lm[2 * i + 1] = h[i].y()
+                    state.lz[i] = h[i].z()
                 }
                 // MediaPipe считает, что кадр зеркальный, а мы подаём его как есть: метка инвертирована
                 val hd = res.handedness()

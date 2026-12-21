@@ -95,7 +95,11 @@ internal fun loadObj(ctx: Context, asset: String, texW: Float, texH: Float): Obj
 }
 
 /** Рука, найденная трекингом: на ней рисуется модель контроллера. */
-internal class TrackedHand(val right: Boolean, val cx: Float, val cy: Float, val size: Float, val roll: Float)
+internal class TrackedHand(
+    val right: Boolean, val cx: Float, val cy: Float, val size: Float, val roll: Float,
+    /** Поворот кисти в 3D (9 чисел по строкам), если известен */
+    val basis: FloatArray? = null,
+)
 
 /** Две модели контроллеров Quest, нарисованные внизу экрана. Правый «целится» в палец, из него идёт луч. */
 internal class ControllerRig(
@@ -134,9 +138,9 @@ internal class ControllerRig(
         if (tracked != null) {
             return if (tracked.right) {
                 drawModel(c, left, lcx, lcy, size, 0.55f, 0f, -0.2f)
-                drawModel(c, right, tracked.cx, tracked.cy, tracked.size, -0.55f, 0f, tracked.roll)
+                drawModel(c, right, tracked.cx, tracked.cy, tracked.size, -0.55f, 0f, tracked.roll, tracked.basis)
             } else {
-                val o = drawModel(c, left, tracked.cx, tracked.cy, tracked.size, 0.55f, 0f, tracked.roll)
+                val o = drawModel(c, left, tracked.cx, tracked.cy, tracked.size, 0.55f, 0f, tracked.roll, tracked.basis)
                 drawModel(c, right, rcx, rcy, size, -0.55f, 0f, 0.2f)
                 o
             }
@@ -154,9 +158,20 @@ internal class ControllerRig(
 
     private fun drawModel(
         c: Canvas, m: ObjModel, cx: Float, cy: Float, size: Float,
-        yaw: Float, pitch: Float, roll: Float,
+        yaw: Float, pitch: Float, roll: Float, basis: FloatArray? = null,
     ): Offset {
-        rot(pitch, yaw, roll)
+        if (basis != null) {
+            // R = (поворот кисти) * Ry(yaw): базовый наклон хвата остаётся
+            val cyw = cos(yaw); val syw = sin(yaw)
+            for (i in 0 until 3) {
+                val h0 = basis[i * 3]; val h1 = basis[i * 3 + 1]; val h2 = basis[i * 3 + 2]
+                r[i * 3] = h0 * cyw - h2 * syw
+                r[i * 3 + 1] = h1
+                r[i * 3 + 2] = h0 * syw + h2 * cyw
+            }
+        } else {
+            rot(pitch, yaw, roll)
+        }
         val n = m.n
         for (i in 0 until n) {
             val x = m.pos[i * 3]; val y = m.pos[i * 3 + 1]; val z = m.pos[i * 3 + 2]

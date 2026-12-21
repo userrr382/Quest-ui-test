@@ -143,6 +143,7 @@ fun QuestHome() {
     val starTmp = remember { FloatArray(6) }
     val aim = remember { FloatArray(2) }
     val tmp6 = remember { FloatArray(6) }
+    val basis = remember { FloatArray(10) }
     var handsOn by remember { mutableStateOf(false) }
     val hands = remember { HandState() }
     var arOn by remember { mutableStateOf(false) }
@@ -705,12 +706,14 @@ fun QuestHome() {
                             val dx = p9.x - p0.x
                             val dy = p9.y - p0.y
                             val len = kotlin.math.sqrt(dx * dx + dy * dy)
+                            val have3d = hands.palmBasis(basis, mir)
                             tr = TrackedHand(
                                 right = if (mir) !hands.right else hands.right,
                                 cx = (p0.x + p9.x) / 2f,
                                 cy = (p0.y + p9.y) / 2f,
                                 size = (len * 3.2f).coerceIn(size.height * 0.15f, size.height * 0.6f),
-                                roll = kotlin.math.atan2(-dx, -dy)
+                                roll = kotlin.math.atan2(-dx, -dy),
+                                basis = if (have3d) basis else null
                             )
                         }
                         drawIntoCanvas { cv -> origin = r.draw(cv.nativeCanvas, size.width, size.height, ray, tr) }
