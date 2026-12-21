@@ -164,13 +164,14 @@ internal class ControllerRig(
             // R = (поворот кисти) * Ry(yaw): базовый наклон хвата остаётся
             val cyw = cos(yaw); val syw = sin(yaw)
             for (i in 0 until 3) {
-                val h0 = basis[i * 3]; val h1 = basis[i * 3 + 1]; val h2 = basis[i * 3 + 2]
+                // Модель развёрнута на 180° вокруг оси взгляда: X и Y меняют знак
+                val h0 = -basis[i * 3]; val h1 = -basis[i * 3 + 1]; val h2 = basis[i * 3 + 2]
                 r[i * 3] = h0 * cyw - h2 * syw
                 r[i * 3 + 1] = h1
                 r[i * 3 + 2] = h0 * syw + h2 * cyw
             }
         } else {
-            rot(pitch, yaw, roll)
+            rot(pitch, yaw, roll + Math.PI.toFloat())
         }
         val n = m.n
         for (i in 0 until n) {
