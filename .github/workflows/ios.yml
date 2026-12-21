@@ -1,0 +1,55 @@
+name: Build iOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        working-directory: ios
+        shell: bash
+        run: |
+          xcodebuild -project QuestUI.xcodeproj -scheme QuestUI -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log
+
+      - name: Annotate build errors
+        if: failure()
+        working-directory: ios
+        run: |
+          msg=$(grep -E 'error:' build.log | sed 's#/Users/runner/work/[^/]*/[^/]*/ios/QuestUI/##' | sort -u | head -30 | awk '{printf "%s%%0A", $0}')
+          echo "::error title=iOS build errors::$msg"
+
+      - name: Package IPA
+        working-directory: ios
+        run: |
+          rm -rf Payload
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/QuestUI.app Payload/
+          zip -qr QuestUI-unsigned.ipa Payload
+
+      - name: Publish IPA to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-${{ github.run_number }}"
+          gh release create "$TAG" ios/QuestUI-unsigned.ipa --title "QuestUI iOS build ${{ github.run_number }}" --notes "Unsigned IPA (нужна переподпись, например через Sideloadly или AltStore), commit ${GITHUB_SHA::7}" --target "$GITHUB_SHA"
